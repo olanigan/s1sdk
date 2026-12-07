@@ -14,6 +14,7 @@
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { clientHeader } from '../http.js';
+import { estimateInputTokens, extractAnswers } from '../wire.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -206,13 +207,13 @@ export class HomesteadProvider extends JevProviderBase {
     }
 
     const elapsed = Math.round(performance.now() - startTime);
-    const rawAnswers = data.answers || data;
+    const rawAnswers = extractAnswers(data, request.questions, this.providerId);
 
     const inputTokens =
       data.usage?.input_tokens ??
       data.usage?.inputTokens ??
       data.prompt_eval_count ??
-      (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
+      estimateInputTokens(request.state);
 
     const outputTokens =
       data.usage?.output_tokens ??
@@ -229,6 +230,7 @@ export class HomesteadProvider extends JevProviderBase {
       providerUsed: data.provider || this.providerId,
       provider: data.provider || this.providerId,
       modelUsed: data.model || effectiveModel,
+      resolvedModel: data.model || undefined,
       isFallback: false,
       usage: {
         inputTokens,

@@ -6,6 +6,7 @@
  * Universal, zero-runtime-dependency TypeScript client for System-1 decision routing.
  */
 
+import { validateQuestions } from './wire.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -241,6 +242,9 @@ export class S1Client {
     request: JevDecisionRequest<TState, TQuestions>,
     overrideOptions?: JevExecutionOptions
   ): Promise<JevDecisionResponse<TQuestions>> {
+    // Shape errors are caller bugs: reject before any middleware or provider sees the request (issue #11).
+    validateQuestions(request.questions);
+
     const options: JevExecutionOptions = {
       timeoutMs: this.defaultOptions.timeoutMs,
       maxRetries: this.defaultOptions.maxRetries,
@@ -287,7 +291,8 @@ export class S1Client {
       throw error;
     }
 
-    // 5. Run afterResponse middlewares (non-blocking)
+    // 5. Run afterResponse middlewares. They are awaited, so their order is deterministic; a middleware
+    //    error is caught and logged and never fails the decision (issue #17).
     await executeAfterResponse(this.middlewares, context, response);
 
     return response;
@@ -517,55 +522,63 @@ export class S1Client {
     const timeoutMs = options.timeoutMs ?? 10_000;
 
     let attempt = 0;
-    while (true) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const controller = new AbortController();
 
-      // Chain external abortSignal if provided
-      if (options.abortSignal) {
-        if (options.abortSignal.aborted) {
+    // One listener for the whole call. It aborts whichever attempt is in flight (issue #16).
+    let inFlight: AbortController | undefined;
+    const onCallerAbort = () => inFlight?.abort();
+    if (options.abortSignal) {
+      options.abortSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+
+    try {
+      while (true) {
+        if (options.abortSignal?.aborted) {
           throw new JevError('Decision execution aborted by caller', 'JEV_ABORTED', false);
         }
-        options.abortSignal.addEventListener('abort', () => controller.abort(), { once: true });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const controller = new AbortController();
+        inFlight = controller;
+
+        const execOptions: JevExecutionOptions = {
+          ...options,
+          abortSignal: controller.signal
+        };
+
+        try {
+          if (timeoutMs > 0) {
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                controller.abort();
+                reject(new JevTimeoutError(timeoutMs));
+              }, timeoutMs);
+            });
+
+            return await Promise.race([
+              provider.execute(request, execOptions),
+              timeoutPromise
+            ]);
+          }
+          return await provider.execute(request, execOptions);
+        } catch (err: any) {
+          attempt++;
+          const isRetryable = Boolean(err?.retryable);
+          if (attempt > maxRetries || !isRetryable) {
+            throw err;
+          }
+
+          // Exponential backoff with jitter: min(500, 25 * 2^attempt) * uniform(0.8, 1.2)
+          const base = Math.min(500, 25 * Math.pow(2, attempt));
+          const jitter = 0.8 + Math.random() * 0.4;
+          const sleepMs = Math.round(base * jitter);
+          await new Promise((res) => setTimeout(res, sleepMs));
+        } finally {
+          if (timer) {
+            clearTimeout(timer);
+          }
+        }
       }
-
-      const execOptions: JevExecutionOptions = {
-        ...options,
-        abortSignal: controller.signal
-      };
-
-      try {
-        if (timeoutMs > 0) {
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              controller.abort();
-              reject(new JevTimeoutError(timeoutMs));
-            }, timeoutMs);
-          });
-
-          return await Promise.race([
-            provider.execute(request, execOptions),
-            timeoutPromise
-          ]);
-        }
-        return await provider.execute(request, execOptions);
-      } catch (err: any) {
-        attempt++;
-        const isRetryable = Boolean(err?.retryable);
-        if (attempt > maxRetries || !isRetryable) {
-          throw err;
-        }
-
-        // Exponential backoff with jitter: min(500, 25 * 2^attempt) * uniform(0.8, 1.2)
-        const base = Math.min(500, 25 * Math.pow(2, attempt));
-        const jitter = 0.8 + Math.random() * 0.4;
-        const sleepMs = Math.round(base * jitter);
-        await new Promise((res) => setTimeout(res, sleepMs));
-      } finally {
-        if (timer) {
-          clearTimeout(timer);
-        }
-      }
+    } finally {
+      options.abortSignal?.removeEventListener('abort', onCallerAbort);
     }
   }
 }
