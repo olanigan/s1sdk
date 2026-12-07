@@ -195,6 +195,8 @@ export interface JevDecisionResponse<
   /** Ergonomic alias for backward compatibility */
   readonly provider: string;
   readonly modelUsed: string;
+  /** The model version the provider reports it ran (e.g. behind an alias such as `jev-latest`), when it reports one. */
+  readonly resolvedModel?: string;
   /**
    * Transport used for this call (`binding`, `rest`, …). Optional because legacy
    * providers do not report it; required reading for any latency or cost comparison.
@@ -313,8 +315,9 @@ export function noul(
   instructions: string,
   criteria?: JevNoulCriteria
 ): JevNoulQuestion {
+  // Key order matches the Jev wire format: instructions, type, criteria (issue #15).
   return Object.freeze(
-    criteria ? { type: 'noul', instructions, criteria } : { type: 'noul', instructions }
+    criteria ? { instructions, type: 'noul', criteria } : { instructions, type: 'noul' }
   );
 }
 
@@ -322,14 +325,14 @@ export function choice<const T extends Record<string, string>>(
   instructions: string,
   criteria: T
 ): JevChoiceQuestion<T> {
-  return Object.freeze({ type: 'choice', instructions, criteria });
+  return Object.freeze({ instructions, type: 'choice', criteria });
 }
 
 export function score(
   instructions: string,
   levels: readonly (string | number)[] = [1, 2, 3, 4, 5]
 ): JevScoreQuestion {
-  return Object.freeze({ type: 'score', instructions, levels, criteria: levels });
+  return Object.freeze({ instructions, type: 'score', levels, criteria: levels });
 }
 
 // ==========================================

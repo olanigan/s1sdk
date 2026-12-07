@@ -3,11 +3,12 @@
  * Specification: SPEC-001-jev-sdk-core-client.md (Section 3.2 #2)
  *
  * Endpoint: POST https://api.typesafe.ai/v1/systemone
- * Default Model: jev-1
+ * Default Model: jev-latest
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { clientHeader } from '../http.js';
+import { estimateInputTokens, extractAnswers, toWireQuestions, validateQuestions } from '../wire.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -60,10 +61,11 @@ export class TypeSafeProvider extends JevProviderBase {
       );
     }
 
+    validateQuestions(request.questions);
     const payload = {
       model: effectiveModel,
       state: request.state,
-      questions: request.questions
+      questions: toWireQuestions(request.questions)
     };
 
     const signal = options?.abortSignal;
@@ -125,11 +127,11 @@ export class TypeSafeProvider extends JevProviderBase {
     }
     const elapsed = Math.round(performance.now() - startTime);
 
-    const rawAnswers = data.answers || data;
+    const rawAnswers = extractAnswers(data, request.questions, this.providerId);
     const inputTokens =
       data.usage?.input_tokens ??
       data.usage?.inputTokens ??
-      (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
+      estimateInputTokens(request.state);
     const outputTokens = data.usage?.output_tokens ?? data.usage?.outputTokens ?? 0;
 
     return {
@@ -138,7 +140,8 @@ export class TypeSafeProvider extends JevProviderBase {
       latency_ms: data.latency_ms || elapsed,
       providerUsed: this.providerId,
       provider: this.providerId,
-      modelUsed: effectiveModel,
+      modelUsed: data.model || effectiveModel,
+      resolvedModel: data.model || undefined,
       isFallback: false,
       usage: {
         inputTokens,

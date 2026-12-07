@@ -4,6 +4,26 @@ All notable changes to `s1sdk`. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). While the package is `0.x`, breaking changes ship in
 minor versions and are called out under **Changed**.
 
+## [Unreleased]
+
+### Fixed
+
+- Object `state` no longer reports a flat 100 input tokens when the reply has no usage; the estimate is taken from the serialized state (#9).
+- A malformed reply (no `answers`, a missing requested answer, or a wrong answer shape) now throws a non-retryable `JevProviderError` with status 502. The whole reply body is no longer returned as answers (#10).
+- Choice criteria given as an array are rejected in `decide()` for every provider, before any request is sent (#11).
+- TypeSafe requests send one `criteria` value per score question; the duplicate `levels` key is no longer on the wire (#12).
+- Question keys are emitted in Jev order (`instructions`, `type`, `criteria`) and pinned by a wire-format test (#15).
+- The abort listener on the caller's signal is registered once per call and removed when the call ends, instead of once per retry (#16).
+- The afterResponse comment now says middleware is awaited, which matches the code (#17).
+
+### Added
+
+- `JevDecisionResponse.resolvedModel`: the model version the provider reports, for example behind the `jev-latest` alias. `modelUsed` now carries it when the provider reports one (#13).
+
+### Documentation
+
+- The TypeSafe provider header now states the default model as `jev-latest` (#14).
+
 ## [0.1.1] — 2026-10-30
 
 Experimental developer preview. Wire specs and model identifiers may still change.

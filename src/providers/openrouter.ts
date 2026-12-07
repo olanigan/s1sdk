@@ -7,6 +7,7 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
+import { estimateInputTokens, extractAnswers } from '../wire.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -125,11 +126,11 @@ export class OpenRouterProvider extends JevProviderBase {
     }
     const elapsed = Math.round(performance.now() - startTime);
 
-    const rawAnswers = data.answers || data;
+    const rawAnswers = extractAnswers(data, request.questions, this.providerId);
     const inputTokens =
       data.usage?.input_tokens ??
       data.usage?.inputTokens ??
-      (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
+      estimateInputTokens(request.state);
     const outputTokens = data.usage?.output_tokens ?? data.usage?.outputTokens ?? 0;
 
     return {
@@ -138,7 +139,8 @@ export class OpenRouterProvider extends JevProviderBase {
       latency_ms: data.latency_ms || elapsed,
       providerUsed: this.providerId,
       provider: this.providerId,
-      modelUsed: effectiveModel,
+      modelUsed: data.model || effectiveModel,
+      resolvedModel: data.model || undefined,
       isFallback: false,
       usage: {
         inputTokens,
