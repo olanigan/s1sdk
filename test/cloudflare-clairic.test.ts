@@ -775,4 +775,319 @@ describe('Clairic contract fixtures', () => {
 
     expect(calls).toBe(0);
   });
+
+  // ==========================================
+  // 9. Sub-1 Contract Verification & Edge-Case Battery
+  // ==========================================
+  describe('Sub-1 Contract Alignment & Hardened Invariants', () => {
+    it('1. Span tuples: normalizes {start, end} to [start, end] and offset math works without undefined errors', () => {
+      const state = 'Customer Acme Corp billed $500 today';
+      // Raw span from backend as object { start, end }
+      const answerWithObjSpan = normalizeClairicAnswer({
+        type: 'text',
+        value: 'Acme Corp',
+        span: { start: 9, end: 18 }
+      });
+
+      expect(answerWithObjSpan.span).toEqual([9, 18]);
+      // Verify offset math
+      const [start, end] = answerWithObjSpan.span!;
+      expect(start).toBe(9);
+      expect(end).toBe(18);
+      expect(end - start).toBe(9);
+      expect(state.slice(start, end)).toBe('Acme Corp');
+
+      // Raw spans for list as mixed objects and tuples
+      const answerWithMixedSpans = normalizeClairicAnswer({
+        type: 'list',
+        value: ['Acme', 'Corp'],
+        spans: [{ start: 9, end: 13 }, [14, 18]]
+      });
+      expect(answerWithMixedSpans.spans).toEqual([[9, 13], [14, 18]]);
+      for (const sp of answerWithMixedSpans.spans!) {
+        const [s, e] = sp;
+        expect(typeof s).toBe('number');
+        expect(typeof e).toBe('number');
+        expect(state.slice(s, e)).toBeTruthy();
+      }
+
+      // Malformed span is safely stripped, never leaving invalid objects
+      const answerWithMalformedSpan = normalizeClairicAnswer({
+        type: 'text',
+        value: 'Test',
+        span: { invalid: true }
+      });
+      expect(answerWithMalformedSpan.span).toBeUndefined();
+    });
+
+    it('2. List extraction: serializes items (never item_type) regardless of input helper shape', () => {
+      const sanitized = sanitizeFieldsForCloudflare({
+        listA: extractList('text', 'Tags'),
+        listB: { type: 'list', itemType: 'number', integer: true } as any,
+        listC: { type: 'list', items: 'date', nullThreshold: 0.7 } as any,
+        listD: { type: 'list', item_type: 'text' } as any
+      });
+
+      expect(sanitized.listA).toEqual({ type: 'list', items: 'text', instructions: 'Tags' });
+      expect(sanitized.listB).toEqual({ type: 'list', items: 'number', integer: true });
+      expect(sanitized.listC).toEqual({ type: 'list', items: 'date', null_threshold: 0.7 });
+      expect(sanitized.listD).toEqual({ type: 'list', items: 'text' });
+
+      for (const entry of Object.values(sanitized)) {
+        expect(entry).toHaveProperty('items');
+        expect(entry).not.toHaveProperty('item_type');
+        expect(entry).not.toHaveProperty('itemType');
+      }
+    });
+
+    it('3. Quantiles & Intervals: maps p10/p90/mean properly into interval_80 and vice versa', () => {
+      // p10 + p90 -> interval_80
+      const ans1 = normalizeClairicAnswer({
+        type: 'estimate',
+        mean: 150.2,
+        median: 148.0,
+        p10: 100.0,
+        p90: 200.0
+      });
+      expect(ans1.interval_80).toEqual([100.0, 200.0]);
+      expect(ans1.mean).toBe(150.2);
+      expect(ans1.median).toBe(148.0);
+      expect(ans1.p10).toBe(100.0);
+      expect(ans1.p90).toBe(200.0);
+
+      // interval_80 -> p10 + p90
+      const ans2 = normalizeClairicAnswer({
+        type: 'estimate',
+        value: 50,
+        interval_80: [30, 70]
+      });
+      expect(ans2.interval_80).toEqual([30, 70]);
+      expect(ans2.p10).toBe(30);
+      expect(ans2.p90).toBe(70);
+    });
+
+    it('4. Truncation & Telemetry: preserves truncated, state_text/stateText, and full usage breakdown', async () => {
+      const fakeBinding: CloudflareAiBinding = {
+        run: async () => ({
+          model: 'clairic',
+          answers: {
+            title: { type: 'text', value: 'Report 2026' }
+          },
+          truncated: true,
+          state_text: 'Report 2026 for Q3',
+          usage: {
+            state_tokens: 85,
+            image_tokens: 12,
+            schema_tokens: 34,
+            input_tokens: 131,
+            output_tokens: 0,
+            passes: 2
+          }
+        })
+      };
+
+      const provider = new CloudflareProvider(fakeBinding, CLOUDFLARE_MODELS.CLAIRIC);
+      const res = await provider.extract({
+        state: 'Report 2026 for Q3',
+        fields: { title: extractText() }
+      });
+
+      expect(res.truncated).toBe(true);
+      expect(res.state_text).toBe('Report 2026 for Q3');
+      expect(res.stateText).toBe('Report 2026 for Q3');
+      expect(res.usage).toMatchObject({
+        state_tokens: 85,
+        stateTokens: 85,
+        image_tokens: 12,
+        imageTokens: 12,
+        schema_tokens: 34,
+        schemaTokens: 34,
+        inputTokens: 131,
+        input_tokens: 131,
+        outputTokens: 0,
+        output_tokens: 0,
+        passes: 2
+      });
+    });
+
+    it('5. Field Options: forwards reference_date, null_threshold, scale, integer, unit, and options', async () => {
+      let capturedPayload: any = null;
+      const fakeBinding: CloudflareAiBinding = {
+        run: async (_model, payload) => {
+          capturedPayload = payload;
+          return { answers: {}, truncated: false, usage: { input_tokens: 10, output_tokens: 0 } };
+        }
+      };
+
+      const provider = new CloudflareProvider(fakeBinding, CLOUDFLARE_MODELS.CLAIRIC);
+      await provider.extract({
+        state: 'Invoice details',
+        fields: {
+          deadline: extractDate({ instructions: 'Payment deadline', nullThreshold: 0.3 }),
+          sla: extractDuration({ unit: 'days', integer: true, instructions: 'SLA period' }),
+          revenue: extractEstimate(100, 5000, { step: 100, scale: 'log' }),
+          growth: extractForecast({ min: 0, max: 100, horizon: 6, interval: 'month', scale: 'linear' })
+        },
+        referenceDate: '2026-11-24',
+        extractOptions: { includeQuantiles: true, returnStateText: true }
+      });
+
+      expect(capturedPayload.reference_date).toBe('2026-11-24');
+      expect(capturedPayload.options).toEqual({ include_quantiles: true, return_state_text: true });
+
+      expect(capturedPayload.fields.deadline).toEqual({
+        type: 'date',
+        instructions: 'Payment deadline',
+        null_threshold: 0.3
+      });
+      expect(capturedPayload.fields.sla).toEqual({
+        type: 'duration',
+        unit: 'days',
+        integer: true,
+        instructions: 'SLA period'
+      });
+      expect(capturedPayload.fields.revenue).toEqual({
+        type: 'estimate',
+        min: 100,
+        max: 5000,
+        step: 100,
+        scale: 'log'
+      });
+      expect(capturedPayload.fields.growth).toEqual({
+        type: 'forecast',
+        min: 0,
+        max: 100,
+        horizon: 6,
+        interval: 'month',
+        scale: 'linear'
+      });
+    });
+
+    it('6. Explicit Model Enforcement: rejects decision models (clef, clef-flash, jev) with JevValidationError', async () => {
+      const fakeBinding: CloudflareAiBinding = { run: async () => ({ answers: {} }) };
+
+      const clefProvider = new CloudflareProvider(fakeBinding, 'clef');
+      await expect(
+        clefProvider.extract({ state: 'x', fields: { a: extractText() } })
+      ).rejects.toBeInstanceOf(JevValidationError);
+
+      const jevProvider = new CloudflareProvider(fakeBinding, 'typesafe/jev');
+      await expect(
+        jevProvider.extract({ state: 'x', fields: { a: extractText() } })
+      ).rejects.toBeInstanceOf(JevValidationError);
+
+      const flashProvider = new CloudflareProvider(fakeBinding, '@cf/cloudflare/clef-flash');
+      await expect(
+        flashProvider.extract({ state: 'x', fields: { a: extractText() }, model: 'clef-flash' })
+      ).rejects.toBeInstanceOf(JevValidationError);
+    });
+
+    it('7. Method Separation: execute() and decide() refuse fields-only extraction requests', async () => {
+      const fakeBinding: CloudflareAiBinding = { run: async () => ({ answers: {} }) };
+      const provider = new CloudflareProvider(fakeBinding, CLOUDFLARE_MODELS.CLAIRIC);
+
+      await expect(
+        provider.execute({ state: 'x', fields: { a: extractText() } } as any)
+      ).rejects.toThrow('execute() requires a "questions" object; use extract() for "fields" extraction.');
+
+      await expect(
+        provider.decide({ state: 'x', fields: { a: extractText() } } as any)
+      ).rejects.toThrow('execute() requires a "questions" object; use extract() for "fields" extraction.');
+    });
+
+    it('8. Fallbacks: value falls back to guess/text when undefined, preserves explicit null, and omits scores when neither returned', () => {
+      // Missing value falls back to guess
+      const ansWithGuess = normalizeClairicAnswer({
+        type: 'text',
+        guess: 'Best Guess',
+        confidence: 0.7
+      });
+      expect(ansWithGuess.value).toBe('Best Guess');
+      expect(ansWithGuess.guess).toBe('Best Guess');
+
+      // Missing value falls back to text
+      const ansWithText = normalizeClairicAnswer({
+        type: 'text',
+        text: 'Fallback Text',
+        p_null: 0.1
+      });
+      expect(ansWithText.value).toBe('Fallback Text');
+
+      // Explicit null value is preserved as null, retaining guess
+      const ansExplicitNull = normalizeClairicAnswer({
+        type: 'text',
+        value: null,
+        guess: 'Uncertain Guess',
+        p_null: 0.95
+      });
+      expect(ansExplicitNull.value).toBeNull();
+      expect(ansExplicitNull.guess).toBe('Uncertain Guess');
+
+      // Neither confidence nor p_null returned -> neither is invented
+      const quantileOnly = normalizeClairicAnswer({
+        type: 'estimate',
+        value: 120,
+        mean: 120,
+        p10: 80,
+        p90: 160
+      });
+      expect(quantileOnly.confidence).toBeUndefined();
+      expect(quantileOnly.p_null).toBeUndefined();
+    });
+
+    it('9. Media validation: enforces total decoded byte cap across multiple images (8 MiB limit)', async () => {
+      const fakeBinding: CloudflareAiBinding = { run: async () => ({ answers: {} }) };
+      const provider = new CloudflareProvider(fakeBinding, CLOUDFLARE_MODELS.CLAIRIC);
+
+      // Create 3 images of 3 MiB each: individual images < 4 MiB, but 3 * 3 = 9 MiB > 8 MiB total cap
+      // 3 MiB decoded = 4 * 1024 * 1024 chars in base64
+      const threeMbBase64 = 'A'.repeat(4 * 1024 * 1024);
+      const img1 = `data:image/png;base64,${threeMbBase64}`;
+      const img2 = `data:image/png;base64,${threeMbBase64}`;
+      const img3 = `data:image/png;base64,${threeMbBase64}`;
+
+      await expect(
+        provider.extract({
+          state: 'Analyze medical scans',
+          fields: { scanResult: extractText() },
+          images: [img1, img2, img3]
+        })
+      ).rejects.toThrow('the combined limit is 8388608 bytes');
+
+      // Also accepts { contentType, base64 } format
+      const validSmallImg = { contentType: 'image/jpeg', base64: 'aGVsbG8=' };
+      const result = await provider.extract({
+        state: 'Small scan',
+        fields: { scanResult: extractText() },
+        images: [validSmallImg]
+      });
+      expect(result).toBeDefined();
+    });
+
+    it('forwards referenceDate, images, and extractOptions from client.extract positional call', async () => {
+      let capturedPayload: any = null;
+      const fakeBinding: CloudflareAiBinding = {
+        run: async (_model, payload) => {
+          capturedPayload = payload;
+          return { answers: { num: { value: 42 } }, truncated: false, usage: { input_tokens: 5, output_tokens: 0 } };
+        }
+      };
+
+      const client = new S1Client({ aiBinding: fakeBinding, model: CLOUDFLARE_MODELS.CLAIRIC });
+      const res = await client.extract(
+        'Invoice on 2026-03-01',
+        { num: extractNumber() },
+        {
+          referenceDate: '2026-01-01',
+          extractOptions: { includeQuantiles: true, returnStateText: true },
+          images: ['data:image/png;base64,aGVsbG8=']
+        } as any
+      );
+
+      expect(res.answers.num.value).toBe(42);
+      expect(capturedPayload.reference_date).toBe('2026-01-01');
+      expect(capturedPayload.options).toEqual({ include_quantiles: true, return_state_text: true });
+      expect(capturedPayload.images).toEqual(['data:image/png;base64,aGVsbG8=']);
+    });
+  });
 });

@@ -59,6 +59,10 @@ Experimental developer preview. Wire specs and model identifiers may still chang
   same first character.
 - Probing disabled (`S1_SKIP_PROBE=1`) returned the first unverified local candidate instead of
   only trusting explicitly configured endpoints.
+- `decide()` with `images` on TypeSafe, OpenRouter or Homestead silently dropped the media, because
+  those request formats cannot carry it. These providers now throw `JevValidationError` before any
+  network call. Empty `images: []` is still accepted. Cloudflare forwards images and is unchanged.
+  Multimodal support (`clef-omni`, TypeSafe `assets`, `box` questions) is not in this release.
 
 ## [0.1.0] — 2026-10-04
 

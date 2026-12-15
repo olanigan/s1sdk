@@ -268,7 +268,8 @@ export class CloudflareProvider extends JevProviderBase {
       );
     }
 
-    validateClairicImages(request.images);
+    const images = request.images ?? (options as any)?.images;
+    validateClairicImages(images);
 
     const transport = this.transport;
     if (!transport) {
@@ -282,20 +283,44 @@ export class CloudflareProvider extends JevProviderBase {
         fields: sanitizeFieldsForCloudflare(request.fields)
       };
 
-      if (request.images && request.images.length > 0) {
-        payload.images = request.images;
+      if (images && images.length > 0) {
+        payload.images = images.map((img: any) => {
+          if (img !== null && typeof img === 'object' && img.contentType && !img.content_type) {
+            return { content_type: img.contentType, base64: img.base64 };
+          }
+          return img;
+        });
       }
-      if (request.referenceDate !== undefined) {
-        payload.reference_date = request.referenceDate;
+
+      const referenceDate =
+        request.referenceDate ??
+        (request as any).reference_date ??
+        (options as any)?.referenceDate ??
+        (options as any)?.reference_date;
+      if (referenceDate !== undefined) {
+        payload.reference_date = referenceDate;
       }
-      if (request.extractOptions) {
+
+      const extractOptions =
+        request.extractOptions ??
+        (request as any).extract_options ??
+        (options as any)?.extractOptions ??
+        (options as any)?.extract_options;
+      const includeQuantiles =
+        extractOptions?.includeQuantiles ??
+        (extractOptions as any)?.include_quantiles ??
+        (request.options as any)?.includeQuantiles ??
+        (request.options as any)?.include_quantiles;
+      const returnStateText =
+        extractOptions?.returnStateText ??
+        (extractOptions as any)?.return_state_text ??
+        (request.options as any)?.returnStateText ??
+        (request.options as any)?.return_state_text;
+
+      if (includeQuantiles !== undefined || returnStateText !== undefined) {
         payload.options = {
-          ...(request.extractOptions.includeQuantiles !== undefined
-            ? { include_quantiles: request.extractOptions.includeQuantiles }
-            : {}),
-          ...(request.extractOptions.returnStateText !== undefined
-            ? { return_state_text: request.extractOptions.returnStateText }
-            : {})
+          ...(includeQuantiles !== undefined ? { include_quantiles: includeQuantiles } : {}),
+          ...(returnStateText !== undefined ? { return_state_text: returnStateText } : {})
         };
       }
 
@@ -310,7 +335,11 @@ export class CloudflareProvider extends JevProviderBase {
       }
 
       const elapsed = Math.max(1, Math.round(performance.now() - startTime));
-      const rawAnswers = result?.answers || result?.result?.answers || result?.result || result;
+      const resObj =
+        result && typeof result === 'object' && 'result' in result && (result as any).result
+          ? (result as any).result
+          : result;
+      const rawAnswers = resObj?.answers || resObj;
 
       const normalizedAnswers: Record<string, S1ExtractAnswer<any>> = {};
       for (const [key] of Object.entries(request.fields)) {
@@ -332,6 +361,15 @@ export class CloudflareProvider extends JevProviderBase {
         }
       }
 
+      const truncated = (resObj?.truncated ?? result?.truncated) === true;
+      const stateText =
+        typeof resObj?.state_text === 'string'
+          ? resObj.state_text
+          : typeof result?.state_text === 'string'
+          ? result.state_text
+          : undefined;
+      const rawUsage = resObj?.usage ?? result?.usage;
+
       return {
         answers: normalizedAnswers as { [K in keyof TFields]: InferExtractAnswer<TFields[K]> },
         latencyMs: elapsed,
@@ -341,9 +379,9 @@ export class CloudflareProvider extends JevProviderBase {
         modelUsed: modelId,
         transport: transport.kind,
         isFallback: false,
-        truncated: result?.truncated === true,
-        ...(typeof result?.state_text === 'string' ? { state_text: result.state_text } : {}),
-        usage: normalizeExtractUsage(result?.usage) as S1ExtractUsage,
+        truncated,
+        ...(stateText !== undefined ? { state_text: stateText, stateText } : {}),
+        usage: normalizeExtractUsage(rawUsage) as S1ExtractUsage,
         timestamp: Date.now()
       };
     } catch (err: any) {

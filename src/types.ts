@@ -426,12 +426,15 @@ export interface S1ExtractDateTimeField extends S1ExtractFieldOptions {
   readonly type: 'datetime';
 }
 
-export interface S1ExtractDurationField extends S1ExtractFieldOptions {
-  readonly type: 'duration';
+export interface S1ExtractDurationOptions extends S1ExtractFieldOptions {
   /** One of seconds, minutes, hours, days, weeks, months, years (API default seconds). */
   readonly unit?: string;
   readonly integer?: boolean;
   readonly decimals?: number;
+}
+
+export interface S1ExtractDurationField extends S1ExtractDurationOptions {
+  readonly type: 'duration';
 }
 
 export interface S1ExtractListField extends S1ExtractFieldOptions {
@@ -610,13 +613,22 @@ export interface S1ExtractResponse<
   readonly truncated: boolean;
   /** Present when `extractOptions.returnStateText` is set. */
   readonly state_text?: string;
+  readonly stateText?: string;
   readonly usage?: S1ExtractUsage;
   readonly timestamp: number;
 }
 
 // Extraction Constructor Helpers
-export function extractText(instructions?: string): S1ExtractTextField {
-  return Object.freeze(instructions ? { type: 'text', instructions } : { type: 'text' });
+export function extractText(instructions?: string | S1ExtractFieldOptions): S1ExtractTextField {
+  if (typeof instructions === 'string') {
+    return Object.freeze({ type: 'text', instructions });
+  }
+  const { instructions: inst, nullThreshold } = instructions || {};
+  return Object.freeze({
+    type: 'text',
+    ...(inst ? { instructions: inst } : {}),
+    ...(nullThreshold !== undefined ? { nullThreshold } : {})
+  });
 }
 
 export function extractNumber(
@@ -636,20 +648,57 @@ export function extractNumber(
   });
 }
 
-export function extractDate(instructions?: string): S1ExtractDateField {
-  return Object.freeze(instructions ? { type: 'date', instructions } : { type: 'date' });
+export function extractDate(instructions?: string | S1ExtractFieldOptions): S1ExtractDateField {
+  if (typeof instructions === 'string') {
+    return Object.freeze({ type: 'date', instructions });
+  }
+  const { instructions: inst, nullThreshold } = instructions || {};
+  return Object.freeze({
+    type: 'date',
+    ...(inst ? { instructions: inst } : {}),
+    ...(nullThreshold !== undefined ? { nullThreshold } : {})
+  });
 }
 
-export function extractTime(instructions?: string): S1ExtractTimeField {
-  return Object.freeze(instructions ? { type: 'time', instructions } : { type: 'time' });
+export function extractTime(instructions?: string | S1ExtractFieldOptions): S1ExtractTimeField {
+  if (typeof instructions === 'string') {
+    return Object.freeze({ type: 'time', instructions });
+  }
+  const { instructions: inst, nullThreshold } = instructions || {};
+  return Object.freeze({
+    type: 'time',
+    ...(inst ? { instructions: inst } : {}),
+    ...(nullThreshold !== undefined ? { nullThreshold } : {})
+  });
 }
 
-export function extractDateTime(instructions?: string): S1ExtractDateTimeField {
-  return Object.freeze(instructions ? { type: 'datetime', instructions } : { type: 'datetime' });
+export function extractDateTime(instructions?: string | S1ExtractFieldOptions): S1ExtractDateTimeField {
+  if (typeof instructions === 'string') {
+    return Object.freeze({ type: 'datetime', instructions });
+  }
+  const { instructions: inst, nullThreshold } = instructions || {};
+  return Object.freeze({
+    type: 'datetime',
+    ...(inst ? { instructions: inst } : {}),
+    ...(nullThreshold !== undefined ? { nullThreshold } : {})
+  });
 }
 
-export function extractDuration(instructions?: string): S1ExtractDurationField {
-  return Object.freeze(instructions ? { type: 'duration', instructions } : { type: 'duration' });
+export function extractDuration(
+  optionsOrInstructions?: S1ExtractDurationOptions | string
+): S1ExtractDurationField {
+  if (typeof optionsOrInstructions === 'string') {
+    return Object.freeze({ type: 'duration', instructions: optionsOrInstructions });
+  }
+  const { instructions, unit, integer, decimals, nullThreshold } = optionsOrInstructions || {};
+  return Object.freeze({
+    type: 'duration',
+    ...(instructions ? { instructions } : {}),
+    ...(unit !== undefined ? { unit } : {}),
+    ...(integer !== undefined ? { integer } : {}),
+    ...(decimals !== undefined ? { decimals } : {}),
+    ...(nullThreshold !== undefined ? { nullThreshold } : {})
+  });
 }
 
 export interface S1ExtractListOptions extends S1ExtractFieldOptions {
@@ -748,8 +797,15 @@ export type JevExtractTextField = S1ExtractTextField;
 export type JevExtractNumberOptions = S1ExtractNumberOptions;
 export type JevExtractNumberField = S1ExtractNumberField;
 export type JevExtractDateField = S1ExtractDateField;
+export type JevExtractTimeField = S1ExtractTimeField;
+export type JevExtractDateTimeField = S1ExtractDateTimeField;
+export type JevExtractDurationOptions = S1ExtractDurationOptions;
+export type JevExtractDurationField = S1ExtractDurationField;
+export type JevExtractListOptions = S1ExtractListOptions;
 export type JevExtractListField = S1ExtractListField;
+export type JevExtractEstimateOptions = S1ExtractEstimateOptions;
 export type JevExtractEstimateField = S1ExtractEstimateField;
+export type JevExtractForecastOptions = S1ExtractForecastOptions;
 export type JevExtractForecastField = S1ExtractForecastField;
 export type JevExtractField = S1ExtractField;
 export type JevExtractSpan = S1ExtractSpan;

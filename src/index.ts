@@ -415,9 +415,16 @@ export class S1Client {
         ...overrideOptions
       };
     } else {
+      const opts = (overrideOptions || {}) as any;
       request = {
         state: stateOrRequest as TState,
-        fields: (fieldsOrOptions || {}) as TFields
+        fields: (fieldsOrOptions || {}) as TFields,
+        ...(opts.referenceDate !== undefined ? { referenceDate: opts.referenceDate } : {}),
+        ...(opts.reference_date !== undefined ? { referenceDate: opts.reference_date } : {}),
+        ...(opts.extractOptions !== undefined ? { extractOptions: opts.extractOptions } : {}),
+        ...(opts.extract_options !== undefined ? { extractOptions: opts.extract_options } : {}),
+        ...(opts.images !== undefined ? { images: opts.images } : {}),
+        ...(opts.model !== undefined ? { model: opts.model } : {})
       };
       options = {
         timeoutMs: this.defaultOptions.timeoutMs,

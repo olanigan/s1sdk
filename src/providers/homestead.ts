@@ -14,6 +14,7 @@
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { clientHeader } from '../http.js';
+import { assertNoImageInputs } from './media.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -107,6 +108,7 @@ export class HomesteadProvider extends JevProviderBase {
     request: JevDecisionRequest<TState, TQuestions>,
     options?: JevExecutionOptions
   ): Promise<JevDecisionResponse<TQuestions>> {
+    assertNoImageInputs(this.providerId, request.images);
     const startTime = performance.now();
     const effectiveModel = request.model || options?.model || this.model;
 

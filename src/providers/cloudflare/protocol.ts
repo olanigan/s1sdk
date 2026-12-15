@@ -116,8 +116,12 @@ export function sanitizeFieldsForCloudflare(
       entry.instructions = field.instructions;
     }
     // Schema default is 0.5; only send when explicitly configured.
-    if (field.nullThreshold !== undefined) {
-      entry.null_threshold = field.nullThreshold;
+    const nullThreshold =
+      field.nullThreshold !== undefined
+        ? field.nullThreshold
+        : (field as any).null_threshold;
+    if (nullThreshold !== undefined) {
+      entry.null_threshold = nullThreshold;
     }
     if (field.type === 'number') {
       if (field.decimals !== undefined) entry.decimals = field.decimals;
@@ -129,7 +133,8 @@ export function sanitizeFieldsForCloudflare(
       if (field.decimals !== undefined) entry.decimals = field.decimals;
     } else if (field.type === 'list') {
       // The API requires `items`; the SDK helper accepts `itemType`.
-      const itemType = field.itemType || (field as any).item_type || 'text';
+      const itemType =
+        (field as any).items || field.itemType || (field as any).item_type || 'text';
       entry.items = itemType;
       if (field.integer !== undefined) entry.integer = field.integer;
       if (field.decimals !== undefined) entry.decimals = field.decimals;
@@ -138,6 +143,7 @@ export function sanitizeFieldsForCloudflare(
       entry.max = field.max;
       if (field.step !== undefined) entry.step = field.step;
       if (field.scale !== undefined) entry.scale = field.scale;
+      if ((field as any).unit !== undefined) entry.unit = (field as any).unit;
     } else if (field.type === 'forecast') {
       entry.min = field.min;
       entry.max = field.max;
@@ -145,6 +151,7 @@ export function sanitizeFieldsForCloudflare(
       if (field.interval !== undefined) entry.interval = field.interval;
       if (field.step !== undefined) entry.step = field.step;
       if (field.scale !== undefined) entry.scale = field.scale;
+      if ((field as any).unit !== undefined) entry.unit = (field as any).unit;
     }
     sanitized[key] = entry;
   }
@@ -194,12 +201,13 @@ export function validateClairicImages(images: readonly unknown[] | undefined): v
     } else if (
       image !== null &&
       typeof image === 'object' &&
-      typeof (image as any).content_type === 'string' &&
+      typeof ((image as any).content_type ?? (image as any).contentType) === 'string' &&
       typeof (image as any).base64 === 'string'
     ) {
-      if (!/^image\//i.test((image as any).content_type)) {
+      const contentType = (image as any).content_type ?? (image as any).contentType;
+      if (!/^image\//i.test(contentType)) {
         throw new JevValidationError(
-          `Clairic image[${index}].content_type must start with "image/"; received "${(image as any).content_type}".`
+          `Clairic image[${index}].content_type must start with "image/"; received "${contentType}".`
         );
       }
       base64 = (image as any).base64;
@@ -247,8 +255,25 @@ export function normalizeClairicAnswer(raw: any): S1ExtractAnswer<any> {
     ? Math.max(0, 1 - raw.confidence)
     : undefined;
 
-  const normalizeSpan = (span: any): S1ExtractSpan | undefined =>
-    Array.isArray(span) && span.length === 2 ? [span[0], span[1]] : undefined;
+  const normalizeSpan = (span: any): S1ExtractSpan | undefined => {
+    if (
+      Array.isArray(span) &&
+      span.length === 2 &&
+      typeof span[0] === 'number' &&
+      typeof span[1] === 'number'
+    ) {
+      return [span[0], span[1]];
+    }
+    if (
+      span !== null &&
+      typeof span === 'object' &&
+      typeof span.start === 'number' &&
+      typeof span.end === 'number'
+    ) {
+      return [span.start, span.end];
+    }
+    return undefined;
+  };
 
   const span = normalizeSpan(raw.span);
   const spans = Array.isArray(raw.spans)
@@ -257,14 +282,22 @@ export function normalizeClairicAnswer(raw: any): S1ExtractAnswer<any> {
         .filter((s: S1ExtractSpan | undefined): s is S1ExtractSpan => s !== undefined)
     : undefined;
 
-  const interval80 =
-    raw.interval_80 ??
-    raw.interval80 ??
-    (typeof raw.p10 === 'number' && typeof raw.p90 === 'number'
+  const interval80: readonly [number, number] | undefined =
+    Array.isArray(raw.interval_80) &&
+    raw.interval_80.length === 2 &&
+    typeof raw.interval_80[0] === 'number' &&
+    typeof raw.interval_80[1] === 'number'
+      ? ([raw.interval_80[0], raw.interval_80[1]] as const)
+      : Array.isArray(raw.interval80) &&
+        raw.interval80.length === 2 &&
+        typeof raw.interval80[0] === 'number' &&
+        typeof raw.interval80[1] === 'number'
+      ? ([raw.interval80[0], raw.interval80[1]] as const)
+      : typeof raw.p10 === 'number' && typeof raw.p90 === 'number'
       ? ([raw.p10, raw.p90] as const)
-      : undefined);
+      : undefined;
 
-  return {
+  const answer: Record<string, any> = {
     ...raw,
     value:
       raw.value !== undefined
@@ -276,10 +309,27 @@ export function normalizeClairicAnswer(raw: any): S1ExtractAnswer<any> {
         : null,
     ...(confidence !== undefined ? { confidence } : {}),
     ...(pNull !== undefined ? { p_null: pNull } : {}),
-    ...(span ? { span } : {}),
-    ...(spans && spans.length > 0 ? { spans } : {}),
     ...(interval80 !== undefined ? { interval_80: interval80 } : {})
   };
+
+  if (span !== undefined) {
+    answer.span = span;
+  } else {
+    delete answer.span;
+  }
+
+  if (spans !== undefined && spans.length > 0) {
+    answer.spans = spans;
+  } else {
+    delete answer.spans;
+  }
+
+  if (interval80 !== undefined) {
+    if (typeof answer.p10 !== 'number') answer.p10 = interval80[0];
+    if (typeof answer.p90 !== 'number') answer.p90 = interval80[1];
+  }
+
+  return answer as S1ExtractAnswer<any>;
 }
 
 /**
@@ -304,9 +354,15 @@ export function normalizeExtractUsage(raw: any): S1ExtractUsage {
     ['schema_tokens', 'schemaTokens']
   ] as const;
   for (const [snake, camel] of tokenPairs) {
-    if (typeof raw?.[snake] === 'number') {
-      usage[snake] = raw[snake];
-      usage[camel] = raw[snake];
+    const val =
+      typeof raw?.[snake] === 'number'
+        ? raw[snake]
+        : typeof raw?.[camel] === 'number'
+        ? raw[camel]
+        : undefined;
+    if (val !== undefined) {
+      usage[snake] = val;
+      usage[camel] = val;
     }
   }
   if (typeof raw?.passes === 'number') {
