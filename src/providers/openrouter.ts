@@ -7,6 +7,8 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
+import { reportedUsage, resolvedModel } from './usage.js';
+import { validateAnswers } from './reply.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -125,12 +127,7 @@ export class OpenRouterProvider extends JevProviderBase {
     }
     const elapsed = Math.round(performance.now() - startTime);
 
-    const rawAnswers = data.answers || data;
-    const inputTokens =
-      data.usage?.input_tokens ??
-      data.usage?.inputTokens ??
-      (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
-    const outputTokens = data.usage?.output_tokens ?? data.usage?.outputTokens ?? 0;
+    const rawAnswers = validateAnswers(this.providerId, data, request.questions);
 
     return {
       answers: rawAnswers as { [K in keyof TQuestions]: InferJevAnswer<TQuestions[K]> },
@@ -138,14 +135,10 @@ export class OpenRouterProvider extends JevProviderBase {
       latency_ms: data.latency_ms || elapsed,
       providerUsed: this.providerId,
       provider: this.providerId,
-      modelUsed: effectiveModel,
+      modelUsed: resolvedModel(data.model, effectiveModel),
+      requestedModel: effectiveModel,
       isFallback: false,
-      usage: {
-        inputTokens,
-        outputTokens,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens
-      },
+      usage: reportedUsage(data.usage),
       timestamp: Date.now()
     };
   }

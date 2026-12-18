@@ -177,17 +177,75 @@ for (const p of HOSTED) {
       expect(withUsage.usage).toMatchObject({ inputTokens: 5, outputTokens: 3 });
 
       stubFetch(() => json({ answers: SUCCESS_BODY.answers }));
-      const estimated = await p.create().execute(request('x'.repeat(40)));
-      // ceil(40 / 4) with no server-reported usage
-      expect(estimated.usage).toMatchObject({ inputTokens: 10, outputTokens: 0 });
+      const unreported = await p.create().execute(request('x'.repeat(40)));
+      // No server-reported usage: no token count is invented, whatever the state size.
+      expect(unreported.usage).toBeUndefined();
     });
 
-    it('uses the whole body as answers when the envelope omits `answers`', async () => {
-      stubFetch(() => json({ action: { type: 'choice', choice: 'write', confidence: 0.7 } }));
+    it('reports the model the provider ran and keeps the requested alias', async () => {
+      stubFetch(() => json({ ...SUCCESS_BODY, model: 'resolved-model-v1.14.0' }));
 
       const res = await p.create().execute(request());
 
-      expect(res.answers.action.choice).toBe('write');
+      expect(res.modelUsed).toBe('resolved-model-v1.14.0');
+      expect(res.requestedModel).toBe(p.defaultModel);
+    });
+
+    it('falls back to the requested model when the reply names none', async () => {
+      stubFetch(() => json({ ...SUCCESS_BODY, model: '   ' }));
+
+      const res = await p.create().execute(request(), { model: 'option-model' });
+
+      expect(res.modelUsed).toBe('option-model');
+      expect(res.requestedModel).toBe('option-model');
+    });
+
+    it('rejects a reply with no `answers` envelope instead of using the whole body', async () => {
+      stubFetch(() => json({ action: { type: 'choice', choice: 'write', confidence: 0.7 } }));
+
+      const err = await p.create().execute(request()).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(JevProviderError);
+      expect((err as JevProviderError).retryable).toBe(false);
+      expect((err as Error).message).toContain('expected an "answers" object');
+    });
+
+    it('rejects a reply that leaves a requested question unanswered', async () => {
+      stubFetch(() => json({ answers: {} }));
+
+      const err = await p.create().execute(request()).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(JevProviderError);
+      expect((err as JevProviderError).retryable).toBe(false);
+      expect((err as Error).message).toContain('no answer for question "action"');
+    });
+
+    it('rejects an answer whose value does not match its question type', async () => {
+      // A choice answer with no confidence, and a noul probability outside [0, 1].
+      stubFetch(() => json({ answers: { action: { type: 'choice', choice: 'read' } } }));
+      await expect(p.create().execute(request())).rejects.toThrow('needs a "confidence" in [0, 1]');
+
+      stubFetch(() => json({ answers: { action: { type: 'choice', choice: 'read', confidence: 1.5 } } }));
+      await expect(p.create().execute(request())).rejects.toThrow('needs a "confidence" in [0, 1]');
+    });
+
+    it('accepts a choice answer that carries a valid probabilities map', async () => {
+      stubFetch(() =>
+        json({
+          answers: {
+            action: {
+              type: 'choice',
+              choice: 'read',
+              confidence: 0.93,
+              probabilities: { read: 0.93, write: 0.07 }
+            }
+          }
+        })
+      );
+
+      const res = await p.create().execute(request());
+
+      expect(res.answers.action.probabilities).toEqual({ read: 0.93, write: 0.07 });
     });
 
     it('exposes decide() as an alias of execute()', async () => {

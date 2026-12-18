@@ -13,6 +13,8 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
+import { reportedUsage, resolvedModel } from './usage.js';
+import { validateAnswers } from './reply.js';
 import { clientHeader } from '../http.js';
 import {
   type JevQuestion,
@@ -206,19 +208,7 @@ export class HomesteadProvider extends JevProviderBase {
     }
 
     const elapsed = Math.round(performance.now() - startTime);
-    const rawAnswers = data.answers || data;
-
-    const inputTokens =
-      data.usage?.input_tokens ??
-      data.usage?.inputTokens ??
-      data.prompt_eval_count ??
-      (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
-
-    const outputTokens =
-      data.usage?.output_tokens ??
-      data.usage?.outputTokens ??
-      data.eval_count ??
-      Object.keys(request.questions).length;
+    const rawAnswers = validateAnswers(this.providerId, data, request.questions);
 
     const latencyMs = data.latency_ms ?? data.latencyMs ?? elapsed;
 
@@ -228,14 +218,14 @@ export class HomesteadProvider extends JevProviderBase {
       latency_ms: latencyMs,
       providerUsed: data.provider || this.providerId,
       provider: data.provider || this.providerId,
-      modelUsed: data.model || effectiveModel,
+      modelUsed: resolvedModel(data.model, effectiveModel),
+      requestedModel: effectiveModel,
       isFallback: false,
-      usage: {
-        inputTokens,
-        outputTokens,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens
-      },
+      // Ollama-native replies report counts as prompt_eval_count / eval_count.
+      usage: reportedUsage(data.usage, {
+        input: data.prompt_eval_count,
+        output: data.eval_count
+      }),
       timestamp: Date.now()
     };
   }

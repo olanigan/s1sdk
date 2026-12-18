@@ -5,6 +5,7 @@
  *
  *   TYPESAFE_API_KEY              -> TypeSafe AI REST
  *   OPENROUTER_API_KEY            -> OpenRouter decisions
+ *   LEVANTO_API_KEY               -> Levanto Sage (decisions and extraction)
  *   CLOUDFLARE_API_TOKEN + ACCOUNT_ID, or an `env.AI` binding -> Workers AI
  *   OLLAMA_HOST, or a daemon on 127.0.0.1:11434              -> local Ollama
  *   HOMESTEAD_*, or a daemon on 127.0.0.1:8080/18765         -> Homestead
@@ -21,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { S1Client } from '../../src/index.js';
 import { CLOUDFLARE_MODELS } from '../../src/types.js';
+import { LEVANTO_DEFAULT_MODEL } from '../../src/providers/levanto.js';
 import type { S1ClientOptions, CloudflareAiBinding } from '../../src/index.js';
 
 export type DevxProviderId =
@@ -28,7 +30,8 @@ export type DevxProviderId =
   | 'openrouter'
   | 'cloudflare'
   | 'ollama'
-  | 'homestead';
+  | 'homestead'
+  | 'levanto';
 
 export type DevxEnv = Record<string, string | undefined>;
 
@@ -38,7 +41,8 @@ export const DEFAULT_MODELS: Record<DevxProviderId, string> = {
   openrouter: 'typesafe/jev-1.13',
   cloudflare: CLOUDFLARE_MODELS.CLEF_FLASH,
   ollama: 'tev1:0.8b',
-  homestead: 'homerouter-420M'
+  homestead: 'homerouter-420M',
+  levanto: LEVANTO_DEFAULT_MODEL
 };
 
 /** How a candidate was chosen, surfaced in logs and `devx doctor`. */
@@ -267,6 +271,19 @@ export function detectCandidates(
     }
   };
 
+  const levanto: ProviderCandidate = {
+    provider: 'levanto',
+    credential: `LEVANTO_API_KEY=${maskSecret(env.LEVANTO_API_KEY)}`,
+    source: 'env',
+    options: {
+      provider: 'levanto',
+      apiKey: env.LEVANTO_API_KEY ?? '',
+      endpoint: env.LEVANTO_ENDPOINT,
+      model: modelFor('levanto'),
+      timeoutMs: readTimeout(env, 10_000)
+    }
+  };
+
   // Only list providers whose credentials are actually present. Local daemons
   // are always listed; their probe decides whether they win.
   const available: ProviderCandidate[] = [];
@@ -275,6 +292,7 @@ export function detectCandidates(
   if (options.binding || (env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID)) {
     available.push(cloudflare);
   }
+  if (env.LEVANTO_API_KEY) available.push(levanto);
   available.push(ollama, homestead);
 
   const prefer = options.prefer;
@@ -322,13 +340,14 @@ function normalizeProviderId(value: string | undefined): DevxProviderId | 'auto'
     return 'cloudflare';
   }
   if (raw === 'local') return 'homestead';
-  const known: DevxProviderId[] = ['typesafe', 'openrouter', 'cloudflare', 'ollama', 'homestead'];
+  const known: DevxProviderId[] = ['typesafe', 'openrouter', 'cloudflare', 'levanto', 'ollama', 'homestead'];
   return known.find((id) => id === raw);
 }
 
 const SETUP_HINTS: Record<DevxProviderId, readonly string[]> = {
   typesafe: ['export TYPESAFE_API_KEY="ts-..."'],
   openrouter: ['export OPENROUTER_API_KEY="sk-or-..."'],
+  levanto: ['export LEVANTO_API_KEY="lv_..."'],
   cloudflare: [
     'export CLOUDFLARE_API_TOKEN="..." && export CLOUDFLARE_ACCOUNT_ID="..."',
     'in a Worker, pass `binding: env.AI` instead of a token'

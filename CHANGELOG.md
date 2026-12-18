@@ -13,6 +13,26 @@ minor versions and are called out under **Changed**.
   `noul`, `choice` and `score` questions. Requests above 1,000 questions are chunked. Limits are
   validated before any network call: 2–255 options or levels, key lengths of 64 and 128 characters.
   Reads `GEMINI_API_KEY`.
+- **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
+  score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
+  `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;
+  estimate and forecast fields are rejected too.
+- **`provider: 'levanto'`** on `S1Client`, and a `LEVANTO_API_KEY` entry in the devx resolver. It
+  sits after Cloudflare and before the local daemons, so it only wins when its key is set. Score
+  levels can be labels that start with their number (`"Level 3: ..."`).
+
+### Changed
+
+- **`usage` is no longer estimated.** When a provider's reply reports no input-token count, the
+  response's `usage` is `undefined` instead of a guessed `length / 4` (or flat `100`) figure. Output
+  tokens default to `0`, since S1 decisions generate no output tokens. Affects TypeSafe, OpenRouter,
+  Homestead and Cloudflare decisions (#9).
+- **`modelUsed` reports the model the provider ran**, not the requested alias. The requested value
+  is kept in the new optional `requestedModel` field (#13).
+- **Decision replies are validated before they reach the caller.** A reply with no `answers`
+  object, a requested question with no answer, or an answer whose value does not match its
+  question type now throws a non-retryable `JevProviderError` (status 502). The SDK no longer
+  returns the whole reply body as `answers`. Applies to TypeSafe, OpenRouter and Homestead (#10).
 
 ## [0.1.1] — 2026-10-30
 

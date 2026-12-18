@@ -138,6 +138,11 @@ async function doctor(args: CliArgs): Promise<void> {
       ? `${maskSecret(env.CLOUDFLARE_API_TOKEN)} / ${maskSecret(env.CLOUDFLARE_ACCOUNT_ID)}`
       : dim(`token=${cfToken ? 'set' : 'missing'} account=${cfAccount ? 'set' : 'missing'}`)
   ]);
+  rows.push([
+    mark(Boolean(env.LEVANTO_API_KEY)),
+    'LEVANTO_API_KEY',
+    maskSecret(env.LEVANTO_API_KEY)
+  ]);
 
   const ollamaBase = env.OLLAMA_HOST ? toBaseUrl(env.OLLAMA_HOST) : 'http://127.0.0.1:11434';
   const homesteadBase = toBaseUrl(
@@ -360,7 +365,7 @@ function usage(): void {
   --quiet, -q           minimal output
 
 environments: TYPESAFE_API_KEY, OPENROUTER_API_KEY,
-  CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID,
+  CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, LEVANTO_API_KEY,
   OLLAMA_HOST, HOMESTEAD_API_URL, S1_PROVIDER, S1_MODEL, S1_TIMEOUT_MS`);
 }
 
