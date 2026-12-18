@@ -42,6 +42,7 @@ import {
 import {
   JevProviderBase,
   OpenRouterProvider,
+  GeminiDecisionsProvider,
   TypeSafeProvider,
   CloudflareProvider,
   HomesteadProvider,
@@ -115,6 +116,7 @@ export class S1Client {
     const envProcess = typeof process !== 'undefined' ? process : undefined;
     const envOpenRouterKey = envProcess?.env?.OPENROUTER_API_KEY;
     const envTypeSafeKey = envProcess?.env?.TYPESAFE_API_KEY;
+    const envGeminiKey = envProcess?.env?.GEMINI_API_KEY;
     const envLevantoKey = envProcess?.env?.LEVANTO_API_KEY;
     const envHomesteadUrl =
       envProcess?.env?.HOMESTEAD_API_URL ||
@@ -131,6 +133,9 @@ export class S1Client {
         case 'typesafe':
         case 'typesafe-sdk':
           return new TypeSafeProvider(options.apiKey || envTypeSafeKey || '', options.endpoint, options.model);
+        case 'gemini':
+        case 'gemini-decisions':
+          return new GeminiDecisionsProvider(options.apiKey || envGeminiKey || '', options.endpoint, options.model);
         case 'cloudflare':
         case 'cloudflare-worker':
         case 'cloudflare-workers-ai':
@@ -580,6 +585,8 @@ export * from './middleware.js';
 export * from './http.js';
 export * from './providers/index.js';
 export * from './judge.js';
+export * from './media.js';
+export * from './capabilities.js';
 export {
   noul,
   choice,

@@ -8,6 +8,19 @@ minor versions and are called out under **Changed**.
 
 ### Added
 
+- **Multimodal input.** `content(...)` wraps text, image, audio, video and PDF parts. A plain
+  string or object `state` is sent unchanged. Gemini native (`gemini-decision-1`/`-2`) and
+  OpenRouter (`google/gemini-decision-1`, `cloudflare/clef-omni`, `typesafe/jev-1.14`) are
+  supported. A per-model capability table rejects unsupported media before any network call
+  (`JevValidationError`). Unknown models with media are refused. Verified live per modality:
+  Gemini all five; OpenRouter gemini-decision-1 image and audio; Clef Omni image, audio and
+  video; Jev 1.14 image. Jev 1.14 image input needs both sides of 256–1568 px, which the provider
+  enforces.
+- **Gemini Decisions provider** (`provider: 'gemini'`, `GeminiDecisionsProvider`): calls
+  `POST /v1beta/decisions` with `gemini-decision-2` by default (`gemini-decision-1` selectable). Maps
+  `noul`, `choice` and `score` questions. Requests above 1,000 questions are chunked. Limits are
+  validated before any network call: 2–255 options or levels, key lengths of 64 and 128 characters.
+  Reads `GEMINI_API_KEY`.
 - **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
   score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
   `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;

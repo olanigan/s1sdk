@@ -4,6 +4,7 @@
 
 export * from './base.js';
 export * from './openrouter.js';
+export * from './gemini-decisions.js';
 export * from './typesafe.js';
 export * from './cloudflare/index.js';
 export * from './homestead.js';

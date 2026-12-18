@@ -7,6 +7,9 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
+import { JevValidationError } from '../types.js';
+import { isS1Content, normalizeMedia, type S1ContentPart, type NormalizedMedia } from '../media.js';
+import { assertCapabilities } from '../capabilities.js';
 import { reportedUsage, resolvedModel } from './usage.js';
 import { validateAnswers } from './reply.js';
 import {
@@ -25,6 +28,69 @@ export interface OpenRouterConfig {
   readonly apiKey?: string;
   readonly endpoint?: string;
   readonly model?: string;
+}
+
+/** Audio formats accepted by the OpenRouter decisions guide. Anything else throws. */
+const OPENROUTER_AUDIO_FORMATS = ['wav', 'mp3', 'mpeg', 'm4a', 'mp4', 'aac', 'aiff', 'aif', 'flac', 'ogg', 'opus', 'webm'];
+
+export type OpenRouterStateItem =
+  | string
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'input_audio'; input_audio: { data: string; format: string } }
+  | { type: 'video_url'; video_url: { url: string } }
+  | { type: 'file'; file: { file_data: string } };
+
+/** Maps normalized media to the OpenRouter `state` item documented for its kind. */
+export function toOpenRouterItem(media: NormalizedMedia): OpenRouterStateItem {
+  if (media.url !== undefined) {
+    throw new JevValidationError('OpenRouter decisions require inline data, not a URL');
+  }
+  const b64 = media.base64 as string;
+  const dataUrl = `data:${media.mimeType};base64,${b64}`;
+  switch (media.kind) {
+    case 'image':
+      return { type: 'image_url', image_url: { url: dataUrl } };
+    case 'video':
+      return { type: 'video_url', video_url: { url: dataUrl } };
+    case 'file':
+      return { type: 'file', file: { file_data: dataUrl } };
+    case 'audio': {
+      const subtype = (media.mimeType.split('/')[1] ?? '').replace(/^x-/, '');
+      const format = subtype === 'mpeg' ? 'mp3' : subtype;
+      if (!OPENROUTER_AUDIO_FORMATS.includes(format)) {
+        throw new JevValidationError(
+          `audio format "${format}" is not accepted by OpenRouter decisions (allowed: ${OPENROUTER_AUDIO_FORMATS.join(', ')})`
+        );
+      }
+      return { type: 'input_audio', input_audio: { data: b64, format } };
+    }
+  }
+}
+
+/** Builds the top-level `state` array for a content() request and checks capabilities first. */
+export function buildOpenRouterState(
+  model: string,
+  parts: readonly S1ContentPart[]
+): OpenRouterStateItem[] {
+  const media: NormalizedMedia[] = [];
+  const items: OpenRouterStateItem[] = [];
+  for (const part of parts) {
+    if (part.type === 'text') {
+      if (part.text.trim() === '') {
+        throw new JevValidationError('content() text part cannot be empty');
+      }
+      items.push(part.text);
+    } else {
+      const norm = normalizeMedia(part);
+      media.push(norm);
+      items.push(toOpenRouterItem(norm));
+    }
+  }
+  if (items.length === 0) {
+    throw new JevValidationError('OpenRouter decisions state cannot be empty');
+  }
+  assertCapabilities(model, media);
+  return items;
 }
 
 export class OpenRouterProvider extends JevProviderBase {
@@ -63,7 +129,9 @@ export class OpenRouterProvider extends JevProviderBase {
 
     const payload = {
       model: effectiveModel,
-      state: request.state,
+      state: isS1Content(request.state)
+        ? buildOpenRouterState(effectiveModel, request.state.parts)
+        : request.state,
       questions: request.questions
     };
 
