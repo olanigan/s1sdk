@@ -194,7 +194,10 @@ export interface JevDecisionResponse<
   readonly providerUsed: string;
   /** Ergonomic alias for backward compatibility */
   readonly provider: string;
+  /** Model the provider reports it actually ran (e.g. a pinned version behind an alias). */
   readonly modelUsed: string;
+  /** Model the request asked for (an alias such as `jev-latest`), when the provider reports one. */
+  readonly requestedModel?: string;
   /**
    * Transport used for this call (`binding`, `rest`, …). Optional because legacy
    * providers do not report it; required reading for any latency or cost comparison.
