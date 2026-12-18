@@ -8,6 +8,7 @@
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { reportedUsage, resolvedModel } from './usage.js';
+import { validateAnswers } from './reply.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -126,7 +127,7 @@ export class OpenRouterProvider extends JevProviderBase {
     }
     const elapsed = Math.round(performance.now() - startTime);
 
-    const rawAnswers = data.answers || data;
+    const rawAnswers = validateAnswers(this.providerId, data, request.questions);
 
     return {
       answers: rawAnswers as { [K in keyof TQuestions]: InferJevAnswer<TQuestions[K]> },
