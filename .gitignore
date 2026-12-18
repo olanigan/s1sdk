@@ -19,3 +19,6 @@ coverage/
 .env
 .env.local
 .dev.vars
+
+# Benchmark results (local runs; may contain provider replies)
+bench/results/
