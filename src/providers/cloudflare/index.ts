@@ -16,6 +16,7 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from '../base.js';
+import { reportedUsage } from '../usage.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -200,11 +201,6 @@ export class CloudflareProvider extends JevProviderBase {
 
       const elapsed = Math.max(1, Math.round(performance.now() - startTime));
       const rawAnswers = result?.answers || result;
-      const inputTokens =
-        result?.usage?.input_tokens ??
-        result?.usage?.inputTokens ??
-        (typeof request.state === 'string' ? Math.ceil(request.state.length / 4) : 100);
-      const outputTokens = result?.usage?.output_tokens ?? result?.usage?.outputTokens ?? 0;
 
       return {
         answers: rawAnswers as { [K in keyof TQuestions]: InferJevAnswer<TQuestions[K]> },
@@ -215,12 +211,7 @@ export class CloudflareProvider extends JevProviderBase {
         modelUsed: modelId,
         transport: transport.kind,
         isFallback: false,
-        usage: {
-          inputTokens,
-          outputTokens,
-          input_tokens: inputTokens,
-          output_tokens: outputTokens
-        },
+        usage: reportedUsage(result?.usage),
         timestamp: Date.now()
       };
     } catch (err: any) {

@@ -4,6 +4,17 @@ All notable changes to `s1sdk`. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). While the package is `0.x`, breaking changes ship in
 minor versions and are called out under **Changed**.
 
+## [Unreleased]
+
+### Changed
+
+- **`usage` is no longer estimated.** When a provider's reply reports no input-token count, the
+  response's `usage` is `undefined` instead of a guessed `length / 4` (or flat `100`) figure. Output
+  tokens default to `0`, since S1 decisions generate no output tokens. Affects TypeSafe, OpenRouter,
+  Homestead and Cloudflare decisions (#9).
+- **`modelUsed` reports the model the provider ran**, not the requested alias. The requested value
+  is kept in the new optional `requestedModel` field (#13).
+
 ## [0.1.1] — 2026-10-30
 
 Experimental developer preview. Wire specs and model identifiers may still change.

@@ -177,9 +177,27 @@ for (const p of HOSTED) {
       expect(withUsage.usage).toMatchObject({ inputTokens: 5, outputTokens: 3 });
 
       stubFetch(() => json({ answers: SUCCESS_BODY.answers }));
-      const estimated = await p.create().execute(request('x'.repeat(40)));
-      // ceil(40 / 4) with no server-reported usage
-      expect(estimated.usage).toMatchObject({ inputTokens: 10, outputTokens: 0 });
+      const unreported = await p.create().execute(request('x'.repeat(40)));
+      // No server-reported usage: no token count is invented, whatever the state size.
+      expect(unreported.usage).toBeUndefined();
+    });
+
+    it('reports the model the provider ran and keeps the requested alias', async () => {
+      stubFetch(() => json({ ...SUCCESS_BODY, model: 'resolved-model-v1.14.0' }));
+
+      const res = await p.create().execute(request());
+
+      expect(res.modelUsed).toBe('resolved-model-v1.14.0');
+      expect(res.requestedModel).toBe(p.defaultModel);
+    });
+
+    it('falls back to the requested model when the reply names none', async () => {
+      stubFetch(() => json({ ...SUCCESS_BODY, model: '   ' }));
+
+      const res = await p.create().execute(request(), { model: 'option-model' });
+
+      expect(res.modelUsed).toBe('option-model');
+      expect(res.requestedModel).toBe('option-model');
     });
 
     it('uses the whole body as answers when the envelope omits `answers`', async () => {
