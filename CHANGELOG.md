@@ -12,6 +12,9 @@ minor versions and are called out under **Changed**.
   score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
   `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;
   estimate and forecast fields are rejected too.
+- **`provider: 'levanto'`** on `S1Client`, and a `LEVANTO_API_KEY` entry in the devx resolver. It
+  sits after Cloudflare and before the local daemons, so it only wins when its key is set. Score
+  levels can be labels that start with their number (`"Level 3: ..."`).
 
 ### Changed
 

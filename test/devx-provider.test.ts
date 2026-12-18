@@ -12,6 +12,7 @@ import {
   toBaseUrl,
   DevxConfigError
 } from '../examples/shared/provider.js';
+import { S1Client } from '../src/index.js';
 
 const NO_LOCAL_PROBE = { probe: false } as const;
 
@@ -202,5 +203,55 @@ describe('devx probing', () => {
     });
     expect(alive).toBe(true);
     expect(calls).toEqual(['http://example.test']);
+  });
+});
+
+describe('devx Levanto wiring', () => {
+  it('lists Levanto only when LEVANTO_API_KEY is present', () => {
+    expect(detectCandidates({}).map((c) => c.provider)).not.toContain('levanto');
+    expect(detectCandidates({ LEVANTO_API_KEY: 'lv_test' }).map((c) => c.provider)).toContain('levanto');
+  });
+
+  it('orders Levanto after Cloudflare and before the local daemons', () => {
+    const ids = detectCandidates({
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+      CLOUDFLARE_ACCOUNT_ID: 'cf-account',
+      LEVANTO_API_KEY: 'lv_test'
+    }).map((c) => c.provider);
+    expect(ids).toEqual(['cloudflare', 'levanto', 'ollama', 'homestead']);
+  });
+
+  it('uses the pinned default model and LEVANTO_ENDPOINT, and masks the key', () => {
+    const candidate = detectCandidates({
+      LEVANTO_API_KEY: 'lv_live_abcdef123456',
+      LEVANTO_ENDPOINT: 'https://api.levanto.ai'
+    }).find((c) => c.provider === 'levanto');
+    expect(candidate?.options.model).toBe('levanto-sage-2.1');
+    expect(candidate?.options.endpoint).toBe('https://api.levanto.ai');
+    expect(candidate?.credential).not.toContain('abcdef123456');
+  });
+
+  it('honours S1_MODEL for Levanto', () => {
+    const candidate = detectCandidates({ LEVANTO_API_KEY: 'lv_test', S1_MODEL: 'sage-latest' }).find(
+      (c) => c.provider === 'levanto'
+    );
+    expect(candidate?.options.model).toBe('sage-latest');
+  });
+
+  it('pins Levanto strictly and refuses when its key is missing', async () => {
+    await expect(
+      resolveProvider({ env: {}, requested: 'levanto', ...NO_LOCAL_PROBE })
+    ).rejects.toBeInstanceOf(DevxConfigError);
+  });
+
+  it('selects Levanto when it is the only key present', async () => {
+    const resolved = await resolveProvider({ env: { LEVANTO_API_KEY: 'lv_test' }, ...NO_LOCAL_PROBE });
+    expect(resolved.provider).toBe('levanto');
+    expect(resolved.options.provider).toBe('levanto');
+  });
+
+  it('constructs a Levanto provider through S1Client', () => {
+    const client = new S1Client({ provider: 'levanto', apiKey: 'lv_test' });
+    expect(client.provider).toBe('levanto');
   });
 });
