@@ -585,6 +585,8 @@ export * from './middleware.js';
 export * from './http.js';
 export * from './providers/index.js';
 export * from './judge.js';
+export * from './media.js';
+export * from './capabilities.js';
 export {
   noul,
   choice,

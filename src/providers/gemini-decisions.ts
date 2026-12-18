@@ -14,6 +14,13 @@
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import {
+  isS1Content,
+  normalizeMedia,
+  type S1ContentPart,
+  type NormalizedMedia
+} from '../media.js';
+import { assertCapabilities } from '../capabilities.js';
+import {
   type JevQuestion,
   type JevNoulQuestion,
   type JevChoiceQuestion,
@@ -49,9 +56,14 @@ export type GeminiQuestion =
   | { type: 'choice'; instructions: string; criteria: Record<string, string> }
   | { type: 'score'; instructions: string; criteria: string[] };
 
+/** Content blocks as documented: text, image, audio, video, document (PDF). */
+export type GeminiContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image' | 'audio' | 'video' | 'document'; data?: string; uri?: string; mime_type: string };
+
 export interface GeminiDecisionsRequest {
   model: string;
-  input: string;
+  input: string | GeminiContentBlock[];
   questions: Record<string, GeminiQuestion>;
 }
 
@@ -143,6 +155,41 @@ export function chunkKeys(keys: readonly string[], size = GEMINI_DECISIONS_MAX_Q
   return chunks;
 }
 
+/** Maps one normalized media part to its Gemini content block. */
+export function toGeminiBlock(media: NormalizedMedia): GeminiContentBlock {
+  const blockType = media.kind === 'file' ? 'document' : media.kind;
+  return media.url !== undefined
+    ? { type: blockType, uri: media.url, mime_type: media.mimeType }
+    : { type: blockType, data: media.base64, mime_type: media.mimeType };
+}
+
+/**
+ * Builds Gemini input blocks from a content() array. Throws on any invalid part, so a
+ * bad part never reaches the wire. Returns the blocks and the normalized media list.
+ */
+export function buildGeminiInput(
+  parts: readonly S1ContentPart[]
+): { blocks: GeminiContentBlock[]; media: NormalizedMedia[] } {
+  const blocks: GeminiContentBlock[] = [];
+  const media: NormalizedMedia[] = [];
+  for (const part of parts) {
+    if (part.type === 'text') {
+      if (part.text.trim() === '') {
+        throw new JevValidationError('content() text part cannot be empty');
+      }
+      blocks.push({ type: 'text', text: part.text });
+    } else {
+      const norm = normalizeMedia(part);
+      media.push(norm);
+      blocks.push(toGeminiBlock(norm));
+    }
+  }
+  if (blocks.length === 0) {
+    throw new JevValidationError('Gemini Decisions input cannot be empty');
+  }
+  return { blocks, media };
+}
+
 /** Gemini takes text input; structured state is serialized to JSON. */
 export function stateToInput(state: unknown): string {
   if (typeof state === 'string') return state;
@@ -188,9 +235,17 @@ export class GeminiDecisionsProvider extends JevProviderBase {
       throw new JevValidationError('Gemini Decisions request needs at least one question');
     }
 
-    const input = stateToInput(request.state);
-    if (input.trim() === '') {
-      throw new JevValidationError('Gemini Decisions input cannot be empty');
+    let input: string | GeminiContentBlock[];
+    if (isS1Content(request.state)) {
+      const built = buildGeminiInput(request.state.parts);
+      assertCapabilities(effectiveModel, built.media);
+      input = built.blocks;
+    } else {
+      const text = stateToInput(request.state);
+      if (text.trim() === '') {
+        throw new JevValidationError('Gemini Decisions input cannot be empty');
+      }
+      input = text;
     }
 
     // Validate and convert every question before any network call.
