@@ -4,6 +4,16 @@ All notable changes to `s1sdk`. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). While the package is `0.x`, breaking changes ship in
 minor versions and are called out under **Changed**.
 
+## [Unreleased]
+
+### Added
+
+- **Gemini Decisions provider** (`provider: 'gemini'`, `GeminiDecisionsProvider`): calls
+  `POST /v1beta/decisions` with `gemini-decision-2` by default (`gemini-decision-1` selectable). Maps
+  `noul`, `choice` and `score` questions. Requests above 1,000 questions are chunked. Limits are
+  validated before any network call: 2–255 options or levels, key lengths of 64 and 128 characters.
+  Reads `GEMINI_API_KEY`.
+
 ## [0.1.1] — 2026-10-30
 
 Experimental developer preview. Wire specs and model identifiers may still change.
