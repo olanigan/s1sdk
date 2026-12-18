@@ -6,6 +6,13 @@ minor versions and are called out under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
+  score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
+  `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;
+  estimate and forecast fields are rejected too.
+
 ### Changed
 
 - **`usage` is no longer estimated.** When a provider's reply reports no input-token count, the
