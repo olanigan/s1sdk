@@ -166,7 +166,8 @@ export class LevantoProvider extends JevProviderBase {
     state: string,
     options?: JevExecutionOptions
   ): Promise<LevantoCall & { answer: unknown }> {
-    const levels = toScaleLevels(key, question.levels);
+    const entries = toScaleLevels(key, question.levels);
+    const labelFor = new Map(entries.map((e) => [e.level, e.label]));
     const { body } = await this.post(
       '/decide',
       {
@@ -175,7 +176,7 @@ export class LevantoProvider extends JevProviderBase {
           id: key,
           kind: 'scale',
           instructions: question.instructions,
-          levels
+          levels: entries.map(({ level, description }) => ({ level, description }))
         }
       },
       options
@@ -191,7 +192,7 @@ export class LevantoProvider extends JevProviderBase {
             probabilities: Array.isArray(result.probabilities)
               ? Object.fromEntries(
                   result.probabilities.map((p: { level: unknown; probability: unknown }) => [
-                    String(p.level),
+                    String(labelFor.get(p.level as number) ?? p.level),
                     p.probability
                   ])
                 )
@@ -365,19 +366,48 @@ function toText(state: unknown): string {
 
 /**
  * Levanto needs each scale level as a whole number with a description.
- * The SDK's score question has no per-level descriptions, so each level is described
- * by its number. Put the rubric in the question's `instructions`.
+ *
+ * Two label forms are accepted:
+ *   - a number:  3            -> level 3, described as "Level 3"
+ *   - a label:   "Level 3: Normal business support"
+ *                             -> level 3, described by the full label
+ *
+ * The label is kept, so the answer's probabilities are keyed by the labels the
+ * caller wrote, not by bare numbers. The rubric lives in the label, so it reaches Levanto.
  */
-function toScaleLevels(key: string, levels: readonly (string | number)[] | undefined) {
+interface ScaleLevel {
+  readonly level: number;
+  readonly label: string | number;
+  readonly description: string;
+}
+
+const LEVEL_LABEL_PREFIX = /^\s*(?:level\s*)?(-?\d+)\s*[:.)\-]/i;
+
+function toScaleLevels(key: string, levels: readonly (string | number)[] | undefined): ScaleLevel[] {
   const values = levels ?? [];
-  const numeric = values.every((v) => typeof v === 'number' && Number.isInteger(v));
-  const distinct = new Set(values).size === values.length;
-  if (!numeric || !distinct || values.length < SCALE_MIN_LEVELS || values.length > SCALE_MAX_LEVELS) {
+  const entries: ScaleLevel[] = values.map((value) => {
+    if (typeof value === 'number') {
+      if (!Number.isInteger(value)) {
+        throw new JevValidationError(`Levanto score question "${key}" has a non-whole level ${value}.`);
+      }
+      return { level: value, label: value, description: `Level ${value}` };
+    }
+    const match = LEVEL_LABEL_PREFIX.exec(value);
+    if (!match) {
+      throw new JevValidationError(
+        `Levanto score question "${key}" needs each label to start with its level number, e.g. "Level 3: ...". Got "${value}".`
+      );
+    }
+    return { level: Number(match[1]), label: value, description: value };
+  });
+
+  const distinct = new Set(entries.map((e) => e.level)).size === entries.length;
+  if (!distinct || entries.length < SCALE_MIN_LEVELS || entries.length > SCALE_MAX_LEVELS) {
     throw new JevValidationError(
-      `Levanto score question "${key}" needs ${SCALE_MIN_LEVELS} to ${SCALE_MAX_LEVELS} distinct whole-number levels.`
+      `Levanto score question "${key}" needs ${SCALE_MIN_LEVELS} to ${SCALE_MAX_LEVELS} distinct levels.`
     );
   }
-  return values.map((level) => ({ level, description: `Level ${level}` }));
+  return entries;
 }
 
 function joinResolvedModels(resolved: Array<string | undefined>, requested: string): string {

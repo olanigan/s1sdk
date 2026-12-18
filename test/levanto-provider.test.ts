@@ -168,6 +168,39 @@ describe('LevantoProvider decisions', () => {
     expect(res.usage?.inputTokens).toBe(130);
   });
 
+  it('accepts labelled levels, sends each label as its description, and keys probabilities by label', async () => {
+    const calls = stubRoutes({ '/decide': () => json(DECIDE_REPLY) });
+    const labels = [
+      'Level 1: Routine inquiry',
+      'Level 2: Minor account request',
+      'Level 3: Normal support',
+      'Level 4: High impact',
+      'Level 5: Critical emergency'
+    ];
+
+    const res = await new LevantoProvider('lv_test').execute({
+      state: STATE,
+      questions: { priority_level: score('How urgent?', labels) }
+    });
+
+    expect(calls[0]!.body.question.levels).toEqual(
+      labels.map((description, i) => ({ level: i + 1, description }))
+    );
+    expect(Object.keys(res.answers.priority_level.probabilities!)).toEqual(labels);
+    expect(res.answers.priority_level.probabilities![labels[2]!]).toBe(0.49821479982972894);
+  });
+
+  it('rejects a label that does not start with its level number', async () => {
+    const calls = stubRoutes({ '/decide': () => json(DECIDE_REPLY) });
+    await expect(
+      new LevantoProvider('lv_test').execute({
+        state: STATE,
+        questions: { s: score('Rate it', ['low', 'medium', 'high']) }
+      })
+    ).rejects.toBeInstanceOf(JevValidationError);
+    expect(calls).toHaveLength(0);
+  });
+
   it('rejects a reply that leaves a requested question unanswered', async () => {
     stubRoutes({
       '/v1/systemone': () => json({ ...SYSTEMONE_REPLY, answers: { is_urgent: SYSTEMONE_REPLY.answers.is_urgent } }),
