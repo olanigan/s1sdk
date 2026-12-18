@@ -4,7 +4,7 @@
  *   bun run bench/decisions/run.ts --providers levanto --n 12 --seed 1
  *
  * Options:
- *   --dataset <path>     JSONL file (default: the synthetic fixture)
+ *   --dataset <path>     JSONL file (default: the 50-row synthetic fixture)
  *   --providers <list>   comma list of levanto, typesafe, cloudflare
  *   --n <count>          items to sample (default 20)
  *   --seed <int>         sampling and bootstrap seed (default 1)
@@ -33,7 +33,7 @@ import {
 } from './lib.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const DEFAULT_DATASET = path.join(ROOT, 'bench/decisions/fixtures/synthetic-support.jsonl');
+const DEFAULT_DATASET = path.join(ROOT, 'bench/decisions/fixtures/synthetic-support-50.jsonl');
 
 /**
  * Published list prices per million tokens. Left out where the price is not

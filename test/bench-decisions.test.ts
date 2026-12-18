@@ -19,7 +19,7 @@ import {
   type Row
 } from '../bench/decisions/lib.js';
 
-const FIXTURE = new URL('../bench/decisions/fixtures/synthetic-support.jsonl', import.meta.url);
+const FIXTURE = new URL('../bench/decisions/fixtures/synthetic-support-50.jsonl', import.meta.url);
 const fixtureText = fs.readFileSync(FIXTURE, 'utf8');
 
 const CHOICE: BenchItem = {
@@ -32,10 +32,36 @@ const CHOICE: BenchItem = {
 };
 
 describe('dataset parsing', () => {
-  it('loads the fixture with a SHA-256 of the raw file', () => {
+  it('loads the 50-row fixture with a SHA-256 of the raw file', () => {
     const ds = parseDataset('fixture', fixtureText);
-    expect(ds.items).toHaveLength(12);
+    expect(ds.items).toHaveLength(50);
     expect(ds.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('has 10 option-reshuffled groups of 3, each with one gold label and no repeated order', () => {
+    const ds = parseDataset('fixture', fixtureText);
+    const groups = new Map<string, BenchItem[]>();
+    for (const item of ds.items) {
+      if (item.group) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
+    }
+    expect(groups.size).toBe(10);
+    for (const rows of groups.values()) {
+      expect(rows).toHaveLength(3);
+      expect(new Set(rows.map((r) => r.gold)).size).toBe(1);
+      const orders = rows.map((r) => Object.keys(r.criteria as Record<string, string>).join(','));
+      expect(new Set(orders).size).toBe(3);
+      // Reshuffled means none of the three is the canonical base order the generator started from.
+      expect(orders).not.toContain('billing,shipping,technical,account');
+    }
+  });
+
+  it('has 20 distinct single questions alongside the groups', () => {
+    const ds = parseDataset('fixture', fixtureText);
+    const singles = ds.items.filter((i) => i.group === undefined);
+    expect(singles).toHaveLength(20);
+    expect(singles.filter((i) => i.task === 'choice')).toHaveLength(8);
+    expect(singles.filter((i) => i.task === 'noul')).toHaveLength(6);
+    expect(singles.filter((i) => i.task === 'score')).toHaveLength(6);
   });
 
   it('rejects duplicate ids, unknown tasks and gold outside the criteria', () => {
@@ -61,7 +87,7 @@ describe('sampling', () => {
   });
 
   it('returns everything when n exceeds the dataset', () => {
-    expect(sampleItems(ds.items, 999, 1)).toHaveLength(12);
+    expect(sampleItems(ds.items, 999, 1)).toHaveLength(50);
   });
 });
 
@@ -186,6 +212,20 @@ describe('metrics', () => {
     const unpriced = rows.map((r) => ({ ...r, costUsd: r.error ? null : null }));
     expect(scoreProvider(unpriced, 'p').costPer1000Usd).toBeNull();
     expect(scoreProvider(rows, 'p')).toMatchObject({ attempted: 3, answered: 2, errors: 1, latencyLowSample: true });
+  });
+
+  it('measures whether reshuffled orders of one question agree', () => {
+    const row = (group: string, itemId: string, predicted: string): Row => ({
+      providerId: 'p', itemId, group, task: 'choice', gold: 'a', predicted, correct: predicted === 'a', latencyMs: 1, costUsd: null
+    });
+    const rows: Row[] = [
+      row('g1', 'g1-r1', 'a'), row('g1', 'g1-r2', 'a'), row('g1', 'g1-r3', 'a'), // agrees
+      row('g2', 'g2-r1', 'a'), row('g2', 'g2-r2', 'b'), row('g2', 'g2-r3', 'a'), // disagrees
+      { ...row('g3', 'g3-r1', 'a'), error: 'TimeoutError: slow' }, row('g3', 'g3-r2', 'a') // only one answered: not counted
+    ];
+    const m = scoreProvider(rows, 'p');
+    expect(m.orderGroups).toBe(2);
+    expect(m.orderConsistency).toBeCloseTo(0.5);
   });
 
   it('defaults unknown terms to INTERNAL_ONLY', () => {
