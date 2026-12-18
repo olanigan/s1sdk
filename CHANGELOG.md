@@ -14,6 +14,10 @@ minor versions and are called out under **Changed**.
   Homestead and Cloudflare decisions (#9).
 - **`modelUsed` reports the model the provider ran**, not the requested alias. The requested value
   is kept in the new optional `requestedModel` field (#13).
+- **Decision replies are validated before they reach the caller.** A reply with no `answers`
+  object, a requested question with no answer, or an answer whose value does not match its
+  question type now throws a non-retryable `JevProviderError` (status 502). The SDK no longer
+  returns the whole reply body as `answers`. Applies to TypeSafe, OpenRouter and Homestead (#10).
 
 ## [0.1.1] — 2026-10-30
 

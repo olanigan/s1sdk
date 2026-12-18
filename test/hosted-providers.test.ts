@@ -200,12 +200,52 @@ for (const p of HOSTED) {
       expect(res.requestedModel).toBe('option-model');
     });
 
-    it('uses the whole body as answers when the envelope omits `answers`', async () => {
+    it('rejects a reply with no `answers` envelope instead of using the whole body', async () => {
       stubFetch(() => json({ action: { type: 'choice', choice: 'write', confidence: 0.7 } }));
+
+      const err = await p.create().execute(request()).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(JevProviderError);
+      expect((err as JevProviderError).retryable).toBe(false);
+      expect((err as Error).message).toContain('expected an "answers" object');
+    });
+
+    it('rejects a reply that leaves a requested question unanswered', async () => {
+      stubFetch(() => json({ answers: {} }));
+
+      const err = await p.create().execute(request()).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(JevProviderError);
+      expect((err as JevProviderError).retryable).toBe(false);
+      expect((err as Error).message).toContain('no answer for question "action"');
+    });
+
+    it('rejects an answer whose value does not match its question type', async () => {
+      // A choice answer with no confidence, and a noul probability outside [0, 1].
+      stubFetch(() => json({ answers: { action: { type: 'choice', choice: 'read' } } }));
+      await expect(p.create().execute(request())).rejects.toThrow('needs a "confidence" in [0, 1]');
+
+      stubFetch(() => json({ answers: { action: { type: 'choice', choice: 'read', confidence: 1.5 } } }));
+      await expect(p.create().execute(request())).rejects.toThrow('needs a "confidence" in [0, 1]');
+    });
+
+    it('accepts a choice answer that carries a valid probabilities map', async () => {
+      stubFetch(() =>
+        json({
+          answers: {
+            action: {
+              type: 'choice',
+              choice: 'read',
+              confidence: 0.93,
+              probabilities: { read: 0.93, write: 0.07 }
+            }
+          }
+        })
+      );
 
       const res = await p.create().execute(request());
 
-      expect(res.answers.action.choice).toBe('write');
+      expect(res.answers.action.probabilities).toEqual({ read: 0.93, write: 0.07 });
     });
 
     it('exposes decide() as an alias of execute()', async () => {
