@@ -19,6 +19,8 @@ export type TaskKind = 'noul' | 'choice' | 'score';
 
 export interface BenchItem {
   readonly id: string;
+  /** Items sharing a group ask the same question with reshuffled options. */
+  readonly group?: string;
   readonly task: TaskKind;
   readonly state: string;
   readonly instructions: string;
@@ -66,6 +68,7 @@ export interface ProviderUnderTest {
 export interface Row {
   readonly providerId: string;
   readonly itemId: string;
+  readonly group?: string;
   readonly task: TaskKind;
   readonly gold: string | boolean | number;
   /** Undefined when the call failed. */
@@ -219,6 +222,7 @@ export async function runDecisions(
         rows.push({
           providerId: p.id,
           itemId: item.id,
+          group: item.group,
           task: item.task,
           gold: item.gold,
           ...interpret(item, res.answers.answer),
@@ -235,6 +239,7 @@ export async function runDecisions(
         rows.push({
           providerId: p.id,
           itemId: item.id,
+          group: item.group,
           task: item.task,
           gold: item.gold,
           correct: false,
@@ -260,6 +265,9 @@ export interface ProviderMetrics {
   readonly accuracy: number | null;
   readonly accuracyCi95: readonly [number, number] | null;
   readonly macroF1: number | null;
+  /** Share of option-reshuffled groups whose answered orders all agree. */
+  readonly orderConsistency: number | null;
+  readonly orderGroups: number;
   readonly ece: number | null;
   readonly brier: number | null;
   /** Accuracy on the most confident answers, at 100%, 80% and 50% coverage. */
@@ -342,6 +350,22 @@ function selectiveAccuracy(samples: ReadonlyArray<{ confidence: number; correct:
   return kept.filter((s) => s.correct).length / kept.length;
 }
 
+/** Groups with two or more answered orders, and the share whose answers all agree. */
+export function orderAgreement(
+  answered: readonly Row[],
+  providerId: string
+): { orderConsistency: number | null; orderGroups: number } {
+  const byGroup = new Map<string, Row[]>();
+  for (const r of answered) {
+    if (r.group === undefined || r.providerId !== providerId) continue;
+    byGroup.set(r.group, [...(byGroup.get(r.group) ?? []), r]);
+  }
+  const multi = [...byGroup.values()].filter((rows) => rows.length >= 2);
+  if (multi.length === 0) return { orderConsistency: null, orderGroups: 0 };
+  const agree = multi.filter((rows) => rows.every((r) => r.predicted === rows[0]!.predicted)).length;
+  return { orderConsistency: agree / multi.length, orderGroups: multi.length };
+}
+
 export function scoreProvider(rows: readonly Row[], providerId: string, seed = 1): ProviderMetrics {
   const mine = rows.filter((r) => r.providerId === providerId);
   const answered = mine.filter((r) => r.error === undefined);
@@ -368,6 +392,7 @@ export function scoreProvider(rows: readonly Row[], providerId: string, seed = 1
     accuracy: mean(correctness),
     accuracyCi95: bootstrapCi95(correctness, seed),
     macroF1: macroF1(choiceRows.map((r) => ({ gold: r.gold, predicted: r.predicted }))),
+    ...orderAgreement(answered, providerId),
     ece: expectedCalibrationError(calibrationSamples),
     brier: calibrationSamples.length
       ? mean(calibrationSamples.map((s) => (s.confidence - (s.correct ? 1 : 0)) ** 2))
@@ -447,12 +472,12 @@ export function renderReport(metrics: readonly ProviderMetrics[], manifest: Mani
     `Items: ${manifest.dataset.items} (seed ${manifest.seed}, dataset sha256 ${manifest.dataset.sha256.slice(0, 12)}…). SDK commit ${manifest.sdkCommit.slice(0, 12)}.`
   );
   lines.push('');
-  lines.push('| provider | terms | answered/attempted | accuracy (95% CI) | macro F1 | ECE | Brier | acc @80% (choice+noul) | score MAE | p50 ms | p95 ms | $/1k items |');
-  lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
+  lines.push('| provider | terms | answered/attempted | accuracy (95% CI) | macro F1 | order agree | ECE | Brier | acc @80% (choice+noul) | score MAE | p50 ms | p95 ms | $/1k items |');
+  lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const m of metrics) {
     const terms = manifest.providers.find((p) => p.id === m.providerId)?.terms ?? 'INTERNAL_ONLY';
     lines.push(
-      `| ${m.providerId} | ${terms} | ${m.answered}/${m.attempted} | ${fmt(m.accuracy)} ${fmtCi(m.accuracyCi95)} | ${fmt(m.macroF1)} | ${fmt(m.ece)} | ${fmt(m.brier)} | ${fmt(m.selective['80'])} | ${fmt(m.scoreMae)} | ${fmt(m.latencyP50Ms, 0)} | ${fmt(m.latencyP95Ms, 0)} | ${m.costPer1000Usd === null ? 'unknown' : `$${m.costPer1000Usd.toFixed(4)}`} |`
+      `| ${m.providerId} | ${terms} | ${m.answered}/${m.attempted} | ${fmt(m.accuracy)} ${fmtCi(m.accuracyCi95)} | ${fmt(m.macroF1)} | ${m.orderConsistency === null ? 'n/a' : `${fmt(m.orderConsistency, 2)} (${m.orderGroups} groups)`} | ${fmt(m.ece)} | ${fmt(m.brier)} | ${fmt(m.selective['80'])} | ${fmt(m.scoreMae)} | ${fmt(m.latencyP50Ms, 0)} | ${fmt(m.latencyP95Ms, 0)} | ${m.costPer1000Usd === null ? 'unknown' : `$${m.costPer1000Usd.toFixed(4)}`} |`
     );
   }
   lines.push('');

@@ -12,7 +12,7 @@ Not part of the published package. It lives outside `src/` on purpose.
 bun run bench/decisions/run.ts --providers levanto --n 12 --seed 1
 
 # Options
-#   --dataset <jsonl>   default: bench/decisions/fixtures/synthetic-support.jsonl
+#   --dataset <jsonl>   default: bench/decisions/fixtures/synthetic-support-50.jsonl
 #   --providers <list>  levanto, typesafe, cloudflare
 #   --n <count>         items sampled (seeded)
 #   --seed <int>        sampling and bootstrap seed
@@ -25,16 +25,24 @@ and `report.md`.
 
 ## Dataset format
 
-One JSON object per line:
+One JSON object per line. Items with the same `group` ask the same question with
+reshuffled options; that is how option-order sensitivity is measured:
 
 ```json
-{"id":"s-c1","task":"choice","state":"...","instructions":"...","criteria":{"billing":"Billing problem","other":"Other"},"gold":"billing"}
+{"id":"g01-r1","group":"g01","task":"choice","state":"...","instructions":"...","criteria":{"billing":"Billing problem","shipping":"Shipping problem","technical":"Technical fault","account":"Account access"},"gold":"billing"}
 {"id":"s-n1","task":"noul","state":"...","instructions":"...","criteria":{"true":"Complaint","false":"Not a complaint"},"gold":false}
 {"id":"s-s1","task":"score","state":"...","instructions":"...","criteria":["Level 1: Routine","Level 5: Critical"],"gold":5}
 ```
 
-`fixtures/synthetic-support.jsonl` is 12 invented support messages. It checks the
-pipeline. It is not a benchmark and its numbers say nothing about provider quality.
+`fixtures/synthetic-support-50.jsonl` has 50 invented support messages, all with one
+unambiguous gold label:
+
+- 10 groups of 3 choice questions. Each group is one question shown in three reshuffled
+  option orders (30 rows). Read the `order agree` column for these.
+- 8 single choice questions, 6 noul and 6 score (20 rows).
+
+It is synthetic. It checks the pipeline and option-order sensitivity; its accuracy says
+nothing about real-world quality.
 
 ## Rules the runner keeps
 
