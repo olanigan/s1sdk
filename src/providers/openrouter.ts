@@ -25,6 +25,8 @@ export interface OpenRouterConfig {
   readonly apiKey?: string;
   readonly endpoint?: string;
   readonly model?: string;
+  /** Transport override, for tests and for callers that wrap fetch. Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
 }
 
 export class OpenRouterProvider extends JevProviderBase {
@@ -34,6 +36,7 @@ export class OpenRouterProvider extends JevProviderBase {
   private readonly apiKey: string;
   private readonly endpoint: string;
   private readonly model: string;
+  private readonly fetchImpl?: typeof fetch;
 
   constructor(apiKeyOrConfig: string | OpenRouterConfig, endpoint?: string, model?: string) {
     super();
@@ -45,6 +48,7 @@ export class OpenRouterProvider extends JevProviderBase {
       this.apiKey = apiKeyOrConfig.apiKey || '';
       this.endpoint = apiKeyOrConfig.endpoint || 'https://openrouter.ai/api/alpha/decisions';
       this.model = apiKeyOrConfig.model || 'typesafe/jev-1.13';
+      this.fetchImpl = apiKeyOrConfig.fetch;
     }
   }
 
@@ -64,13 +68,13 @@ export class OpenRouterProvider extends JevProviderBase {
     const payload = {
       model: effectiveModel,
       state: request.state,
-      questions: request.questions
+      questions: toOpenRouterQuestions(request.questions)
     };
 
     const signal = options?.abortSignal;
     let res: Response;
     try {
-      res = await fetch(this.endpoint, {
+      res = await (this.fetchImpl ?? fetch)(this.endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
@@ -127,7 +131,11 @@ export class OpenRouterProvider extends JevProviderBase {
     }
     const elapsed = Math.round(performance.now() - startTime);
 
-    const rawAnswers = validateAnswers(this.providerId, data, request.questions);
+    const rawAnswers = validateAnswers(
+      this.providerId,
+      { ...data, answers: normalizeScoreAnswers(data?.answers, request.questions) },
+      request.questions
+    );
 
     return {
       answers: rawAnswers as { [K in keyof TQuestions]: InferJevAnswer<TQuestions[K]> },
@@ -162,4 +170,53 @@ export class OpenRouterProvider extends JevProviderBase {
       maxConcurrentRequests: 250
     };
   }
+}
+
+/**
+ * OpenRouter rejects numeric score criteria with HTTP 400, so the level labels are sent as strings.
+ * The SDK's score() builder keeps numeric levels, which Cloudflare requires; the conversion stays here.
+ */
+function toOpenRouterQuestions(questions: Record<string, JevQuestion>): Record<string, JevQuestion> {
+  return Object.fromEntries(
+    Object.entries(questions).map(([key, q]) => [
+      key,
+      q.type === 'score' ? { ...q, criteria: (q.criteria ?? q.levels ?? []).map(String) } : q
+    ])
+  );
+}
+
+/**
+ * OpenRouter reports a score as 0-based legend indices, so its `score` is an index: 1.91 for a reply
+ * centred on level 3. Re-express it in the caller's levels as the probability-weighted mean of the
+ * legend labels, and key the probabilities by those labels, as Levanto does. A legend label that is
+ * not a number leaves the answer untouched, because there is no level to map to.
+ */
+function normalizeScoreAnswers(answers: unknown, questions: Record<string, JevQuestion>): unknown {
+  if (!answers || typeof answers !== 'object') return answers;
+  const out: Record<string, unknown> = { ...(answers as Record<string, unknown>) };
+  for (const [key, question] of Object.entries(questions)) {
+    if (question.type !== 'score') continue;
+    const answer = out[key] as Record<string, any> | undefined;
+    if (!answer || typeof answer !== 'object' || !answer.legend || !answer.probabilities) continue;
+
+    const probabilities: Record<string, number> = {};
+    let expectation = 0;
+    let mappable = true;
+    for (const [index, p] of Object.entries(answer.probabilities as Record<string, unknown>)) {
+      const label = (answer.legend as Record<string, unknown>)[index];
+      const level = typeof label === 'string' ? Number(label) : Number.NaN;
+      if (!Number.isFinite(level) || typeof p !== 'number') {
+        mappable = false;
+        break;
+      }
+      probabilities[String(label)] = p;
+      expectation += level * p;
+    }
+    if (!mappable) continue;
+
+    const rest: Record<string, unknown> = { ...answer };
+    delete rest.legend;
+    out[key] = { ...rest, score: expectation, probabilities };
+  }
+  return out;
 }

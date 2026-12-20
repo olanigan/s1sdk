@@ -34,11 +34,36 @@ export function reportedUsage(
   const outputTokens =
     firstFiniteNumber(usage?.output_tokens, usage?.outputTokens, aliases.output) ?? 0;
 
+  const cost = firstFiniteNumber(usage?.cost);
   return {
     inputTokens,
     outputTokens,
     input_tokens: inputTokens,
-    output_tokens: outputTokens
+    output_tokens: outputTokens,
+    ...(cost !== undefined ? { cost } : {})
+  };
+}
+
+/**
+ * Adds usage across the calls of one decision. If any call reports no input count, the total is
+ * unknown. Cost is summed only when every call reports one, so a partial sum is never presented
+ * as the total.
+ */
+export function sumUsage(usages: Array<JevTokenUsage | undefined>): JevTokenUsage | undefined {
+  if (usages.length === 0 || usages.some((u) => u === undefined)) return undefined;
+  const list = usages as JevTokenUsage[];
+  const input = list.reduce((sum, u) => sum + u.inputTokens, 0);
+  const output = list.reduce((sum, u) => sum + u.outputTokens, 0);
+  const costs = list.map((u) => u.cost);
+  const cost = costs.every((c): c is number => typeof c === 'number')
+    ? costs.reduce((sum, c) => sum + c, 0)
+    : undefined;
+  return {
+    inputTokens: input,
+    outputTokens: output,
+    input_tokens: input,
+    output_tokens: output,
+    ...(cost !== undefined ? { cost } : {})
   };
 }
 

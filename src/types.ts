@@ -181,6 +181,8 @@ export interface JevTokenUsage {
   readonly cacheReadTokens?: number;
   readonly input_tokens?: number;
   readonly output_tokens?: number;
+  /** Provider-reported cost in USD. Present only when the provider reports one; never estimated. */
+  readonly cost?: number;
 }
 
 export interface JevDecisionResponse<
@@ -298,6 +300,30 @@ export class JevProviderError extends JevError {
     this.name = 'JevProviderError';
     this.status = status;
     Object.setPrototypeOf(this, JevProviderError.prototype);
+  }
+}
+
+/**
+ * Some calls of one decision completed and were billed, and others failed. Carries what did
+ * complete, so the caller can use those answers and account for the usage. Never retried: a retry
+ * would bill the completed calls again.
+ */
+export class JevPartialDecisionError extends JevError {
+  public readonly answers: Record<string, unknown>;
+  public readonly usage?: JevTokenUsage;
+  public readonly failedQuestions: readonly string[];
+
+  constructor(
+    message: string,
+    details: { answers: Record<string, unknown>; usage?: JevTokenUsage; failedQuestions: readonly string[] },
+    cause?: Error
+  ) {
+    super(message, 'JEV_PARTIAL_DECISION', false, cause);
+    this.name = 'JevPartialDecisionError';
+    this.answers = details.answers;
+    this.usage = details.usage;
+    this.failedQuestions = details.failedQuestions;
+    Object.setPrototypeOf(this, JevPartialDecisionError.prototype);
   }
 }
 

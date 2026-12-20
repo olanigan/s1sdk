@@ -6,6 +6,7 @@ import {
   score,
   JevAuthenticationError,
   JevRateLimitError,
+  JevPartialDecisionError,
   JevProviderError,
   JevValidationError
 } from '../src/types.js';
@@ -249,16 +250,22 @@ describe('LevantoProvider decisions', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('maps HTTP 401 to auth and 429 to rate limit', async () => {
+  it('maps HTTP 401 to auth and 429 to rate limit, as the cause of a partial decision', async () => {
+    // One call fails while the other completes. The completed call was billed, so the error is a
+    // JevPartialDecisionError; the HTTP failure is preserved as its cause.
     stubRoutes({ '/v1/systemone': () => json({ detail: 'bad key' }, 401), '/decide': () => json(DECIDE_REPLY) });
-    await expect(
-      new LevantoProvider('lv_test').execute({ state: STATE, questions: QUESTIONS })
-    ).rejects.toBeInstanceOf(JevAuthenticationError);
+    const authErr = await new LevantoProvider('lv_test')
+      .execute({ state: STATE, questions: QUESTIONS })
+      .catch((e) => e);
+    expect(authErr).toBeInstanceOf(JevPartialDecisionError);
+    expect(authErr.cause).toBeInstanceOf(JevAuthenticationError);
 
     stubRoutes({ '/v1/systemone': () => json({ detail: 'slow' }, 429), '/decide': () => json(DECIDE_REPLY) });
-    await expect(
-      new LevantoProvider('lv_test').execute({ state: STATE, questions: QUESTIONS })
-    ).rejects.toBeInstanceOf(JevRateLimitError);
+    const rateErr = await new LevantoProvider('lv_test')
+      .execute({ state: STATE, questions: QUESTIONS })
+      .catch((e) => e);
+    expect(rateErr).toBeInstanceOf(JevPartialDecisionError);
+    expect(rateErr.cause).toBeInstanceOf(JevRateLimitError);
   });
 });
 
