@@ -80,6 +80,8 @@ export interface S1ClientOptions {
   readonly maxRetries?: number;
   /** Initial middlewares to register */
   readonly middlewares?: readonly JevMiddleware[];
+  /** Transport override for the hosted REST providers (OpenRouter, TypeSafe, Levanto). Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
 }
 
 export type JevClientOptions = S1ClientOptions;
@@ -127,16 +129,16 @@ export class S1Client {
     if (requested && requested !== 'auto') {
       switch (requested) {
         case 'openrouter':
-          return new OpenRouterProvider(options.apiKey || envOpenRouterKey || '', options.endpoint, options.model);
+          return new OpenRouterProvider({ apiKey: options.apiKey || envOpenRouterKey || '', endpoint: options.endpoint, model: options.model, fetch: options.fetch });
         case 'typesafe':
         case 'typesafe-sdk':
-          return new TypeSafeProvider(options.apiKey || envTypeSafeKey || '', options.endpoint, options.model);
+          return new TypeSafeProvider({ apiKey: options.apiKey || envTypeSafeKey || '', endpoint: options.endpoint, model: options.model, fetch: options.fetch });
         case 'cloudflare':
         case 'cloudflare-worker':
         case 'cloudflare-workers-ai':
           return this.createCloudflareProvider(options, true);
         case 'levanto':
-          return new LevantoProvider(options.apiKey || envLevantoKey || '', options.endpoint, options.model);
+          return new LevantoProvider({ apiKey: options.apiKey || envLevantoKey || '', baseUrl: options.endpoint, model: options.model, fetch: options.fetch });
         case 'homestead':
         case 'local':
           return new HomesteadProvider({
@@ -167,7 +169,7 @@ export class S1Client {
     }
 
     if (options.apiKey) {
-      return new OpenRouterProvider(options.apiKey, options.endpoint, options.model);
+      return new OpenRouterProvider({ apiKey: options.apiKey, endpoint: options.endpoint, model: options.model, fetch: options.fetch });
     }
 
     if (envOllamaHost && !envHomesteadUrl) {

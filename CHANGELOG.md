@@ -6,6 +6,11 @@ minor versions and are called out under **Changed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenRouter `score` questions are accepted.** Score criteria are sent as level labels (strings). OpenRouter returned HTTP 400 for the numeric criteria that `score()` produces. The `score()` builder is unchanged, because Cloudflare needs numeric levels.
+- **OpenRouter `score` answers are in the caller's levels.** OpenRouter reports the score as a 0-based legend index, so `1.91` meant level `2.92`. The score is now the probability-weighted mean of the level labels, and `probabilities` is keyed by those labels, as Levanto's is. A legend with non-numeric labels is left as reported.
+
 ### Added
 
 - **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
@@ -28,6 +33,11 @@ minor versions and are called out under **Changed**.
   object, a requested question with no answer, or an answer whose value does not match its
   question type now throws a non-retryable `JevProviderError` (status 502). The SDK no longer
   returns the whole reply body as `answers`. Applies to TypeSafe, OpenRouter and Homestead (#10).
+- **Partial decisions surface the completed work.** When some calls of a Levanto decision fail and others succeed, the client throws `JevPartialDecisionError`. It carries the answers that completed, `usage` for the calls that were billed, and `failedQuestions`. The original HTTP failure is its `cause`. Before, the completed calls were billed and their results were discarded. If nothing completed, the original error is thrown, as before. Partial errors are never retried, so a retry cannot bill completed calls twice.
+  - Behaviour change: a 401 or 429 on one of several Levanto calls now arrives wrapped. Check `error.cause` where you branch on the error type.
+- **`usage.cost`** (USD) is set when the provider reports a cost, currently OpenRouter. It is never estimated, and it is summed across calls only when every call reports one.
+- **`fetch` option** on `S1Client` and on the `OpenRouterProvider`, `TypeSafeProvider` and `LevantoProvider` configs. It replaces the global `fetch` for those providers, so tests and callers that wrap `fetch` do not need global stubs.
+
 
 ## [0.1.1] — 2026-10-30
 

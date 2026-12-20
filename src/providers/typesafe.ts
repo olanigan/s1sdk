@@ -26,6 +26,8 @@ export interface TypeSafeConfig {
   readonly apiKey?: string;
   readonly endpoint?: string;
   readonly model?: string;
+  /** Transport override, for tests and for callers that wrap fetch. Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
 }
 
 export class TypeSafeProvider extends JevProviderBase {
@@ -35,6 +37,7 @@ export class TypeSafeProvider extends JevProviderBase {
   private readonly apiKey: string;
   private readonly endpoint: string;
   private readonly model: string;
+  private readonly fetchImpl?: typeof fetch;
 
   constructor(apiKeyOrConfig: string | TypeSafeConfig, endpoint?: string, model?: string) {
     super();
@@ -46,6 +49,7 @@ export class TypeSafeProvider extends JevProviderBase {
       this.apiKey = apiKeyOrConfig.apiKey || '';
       this.endpoint = apiKeyOrConfig.endpoint || 'https://api.typesafe.ai/v1/systemone';
       this.model = apiKeyOrConfig.model || 'jev-latest';
+      this.fetchImpl = apiKeyOrConfig.fetch;
     }
   }
 
@@ -71,7 +75,7 @@ export class TypeSafeProvider extends JevProviderBase {
     const signal = options?.abortSignal;
     let res: Response;
     try {
-      res = await fetch(this.endpoint, {
+      res = await (this.fetchImpl ?? fetch)(this.endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,

@@ -1,0 +1,50 @@
+{
+  "description": "Recorded live reply from OpenRouter (typesafe/jev-1.13) to the support-ticket spike fixture, 2026-12-20. Answers and usage only; no request or header data.",
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+    "tool": {
+      "type": "choice",
+      "choice": "shipping_status",
+      "probabilities": {
+        "shipping_status": 1,
+        "offer_refund": 0,
+        "search_faq": 0
+      },
+      "confidence": 1
+    },
+    "is_urgent": {
+      "type": "noul",
+      "noul": 0.59
+    },
+    "frustration": {
+      "type": "score",
+      "score": 1.91,
+      "legend": {
+        "0": "1",
+        "1": "2",
+        "2": "3",
+        "3": "4",
+        "4": "5"
+      },
+      "probabilities": {
+        "0": 0,
+        "1": 0.26,
+        "2": 0.57,
+        "3": 0.16,
+        "4": 0.01
+      },
+      "confidence": 0.63
+    }
+  },
+  "usage": {
+    "input_tokens": 430,
+    "output_tokens": 79,
+    "cost": 1.806e-05,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 1.806e-05,
+      "upstream_inference_prompt_cost": 1.806e-05,
+      "upstream_inference_completions_cost": 0
+    }
+  }
+}

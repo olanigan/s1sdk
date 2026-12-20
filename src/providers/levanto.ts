@@ -15,7 +15,7 @@
  */
 
 import { JevProviderBase, type ProviderMetadata } from './base.js';
-import { reportedUsage, resolvedModel } from './usage.js';
+import { reportedUsage, resolvedModel, sumUsage } from './usage.js';
 import { validateAnswers } from './reply.js';
 import { clientHeader } from '../http.js';
 import {
@@ -36,7 +36,8 @@ import {
   JevRateLimitError,
   JevTimeoutError,
   JevProviderError,
-  JevValidationError
+  JevValidationError,
+  JevPartialDecisionError
 } from '../types.js';
 
 export const LEVANTO_DEFAULT_MODEL = 'levanto-sage-2.1';
@@ -49,6 +50,8 @@ export interface LevantoConfig {
   readonly apiKey?: string;
   readonly baseUrl?: string;
   readonly model?: string;
+  /** Transport override, for tests and for callers that wrap fetch. Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
 }
 
 /** Shape of a Levanto response body we read. Every field is optional until validated. */
@@ -58,6 +61,12 @@ interface LevantoCall {
   readonly usage: JevTokenUsage | undefined;
 }
 
+/** One unit of work: a call and the answers it contributes. */
+interface LevantoJobResult {
+  readonly call: LevantoCall;
+  readonly answers: Record<string, unknown>;
+}
+
 export class LevantoProvider extends JevProviderBase {
   readonly name = 'Levanto Sage REST Provider';
   readonly providerId = 'levanto';
@@ -65,6 +74,7 @@ export class LevantoProvider extends JevProviderBase {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly model: string;
+  private readonly fetchImpl?: typeof fetch;
 
   constructor(apiKeyOrConfig: string | LevantoConfig = {}, baseUrl?: string, model?: string) {
     super();
@@ -76,6 +86,7 @@ export class LevantoProvider extends JevProviderBase {
       this.apiKey = apiKeyOrConfig.apiKey || '';
       this.baseUrl = (apiKeyOrConfig.baseUrl || LEVANTO_BASE_URL).replace(/\/+$/, '');
       this.model = apiKeyOrConfig.model || LEVANTO_DEFAULT_MODEL;
+      this.fetchImpl = apiKeyOrConfig.fetch;
     }
   }
 
@@ -108,21 +119,61 @@ export class LevantoProvider extends JevProviderBase {
       }
     }
 
-    const [systemOne, scales] = await Promise.all([
-      Object.keys(systemOneQuestions).length > 0
-        ? this.callSystemOne(state, systemOneQuestions, requestedModel, options)
-        : Promise.resolve(null),
-      Promise.all(scaleQuestions.map(([key, q]) => this.callScale(key, q, state, options)))
-    ]);
+    const allQuestions: Record<string, JevQuestion> = request.questions;
+    const jobs: Array<{ keys: string[]; run: () => Promise<LevantoJobResult> }> = [];
+    const systemOneKeys = Object.keys(systemOneQuestions);
+    if (systemOneKeys.length > 0) {
+      jobs.push({
+        keys: systemOneKeys,
+        run: async () => {
+          const call = await this.callSystemOne(state, systemOneQuestions, requestedModel, options);
+          return { call, answers: (call.body?.answers ?? {}) as Record<string, unknown> };
+        }
+      });
+    }
+    for (const [key, question] of scaleQuestions) {
+      jobs.push({
+        keys: [key],
+        run: async () => {
+          const call = await this.callScale(key, question, state, options);
+          return { call, answers: { [key]: call.answer } };
+        }
+      });
+    }
+
+    // Every call is billed on its own, so wait for all of them. One failure must not discard the
+    // calls that completed: they were billed, and their answers are still valid.
+    const settled = await Promise.allSettled(jobs.map((job) => job.run()));
+    const completed = settled.flatMap((s, i) =>
+      s.status === 'fulfilled' ? [{ job: jobs[i]!, value: s.value }] : []
+    );
+    const failed = settled.flatMap((s, i) =>
+      s.status === 'rejected' ? [{ job: jobs[i]!, reason: s.reason }] : []
+    );
+    const mergeAnswers = (list: typeof completed): Record<string, unknown> =>
+      Object.assign({}, ...list.map((c) => c.value.answers));
+
+    if (failed.length > 0) {
+      // Nothing completed, so nothing was billed: surface the original error, as before.
+      if (completed.length === 0) throw failed[0]!.reason;
+
+      const completedKeys = completed.flatMap((c) => c.job.keys);
+      const failedKeys = failed.flatMap((f) => f.job.keys);
+      const partialQuestions = Object.fromEntries(completedKeys.map((k) => [k, allQuestions[k]!]));
+      throw new JevPartialDecisionError(
+        `Levanto completed ${completed.length} of ${jobs.length} calls. Failed questions: ${failedKeys.join(', ')}.`,
+        {
+          answers: validateAnswers(this.providerId, { answers: mergeAnswers(completed) }, partialQuestions),
+          usage: sumUsage(completed.map((c) => c.value.call.usage)),
+          failedQuestions: failedKeys
+        },
+        failed[0]!.reason as Error
+      );
+    }
 
     // Merge every answer into one object, then validate it against the requested questions.
-    const merged: Record<string, unknown> = { ...(systemOne?.body?.answers ?? {}) };
-    scaleQuestions.forEach(([key], i) => {
-      merged[key] = scales[i]!.answer;
-    });
-    const answers = validateAnswers(this.providerId, { answers: merged }, request.questions);
-
-    const calls = [systemOne, ...scales].filter((c): c is LevantoCall => c !== null);
+    const answers = validateAnswers(this.providerId, { answers: mergeAnswers(completed) }, request.questions);
+    const calls = completed.map((c) => c.value.call);
     const elapsed = Math.round(performance.now() - startTime);
 
     return {
@@ -286,7 +337,7 @@ export class LevantoProvider extends JevProviderBase {
   ): Promise<{ body: any }> {
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+      res = await (this.fetchImpl ?? fetch)(`${this.baseUrl}${path}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
@@ -413,14 +464,6 @@ function toScaleLevels(key: string, levels: readonly (string | number)[] | undef
 function joinResolvedModels(resolved: Array<string | undefined>, requested: string): string {
   const names = [...new Set(resolved.filter((m): m is string => typeof m === 'string' && m !== ''))];
   return names.length > 0 ? names.join(', ') : requested;
-}
-
-/** Adds usage across calls. If any call reports no input count, the total is unknown. */
-function sumUsage(usages: Array<JevTokenUsage | undefined>): JevTokenUsage | undefined {
-  if (usages.length === 0 || usages.some((u) => u === undefined)) return undefined;
-  const input = usages.reduce((sum, u) => sum + u!.inputTokens, 0);
-  const output = usages.reduce((sum, u) => sum + u!.outputTokens, 0);
-  return { inputTokens: input, outputTokens: output, input_tokens: input, output_tokens: output };
 }
 
 /** Maps an SDK extraction field to Levanto's `extract` spec. */
