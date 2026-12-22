@@ -27,6 +27,18 @@ export interface OpenRouterConfig {
   readonly model?: string;
 }
 
+/**
+ * OpenRouter rejects numeric score criteria with HTTP 400 (seen live, 2026-12-20). The score()
+ * builder keeps numeric levels, so only the criteria sent on the wire become strings here.
+ */
+export function toWireQuestions<TQuestions extends Record<string, JevQuestion>>(questions: TQuestions): TQuestions {
+  const out: Record<string, JevQuestion> = {};
+  for (const [name, q] of Object.entries(questions)) {
+    out[name] = q.type === 'score' ? { ...q, criteria: (q.criteria ?? q.levels ?? []).map(String) } : q;
+  }
+  return out as TQuestions;
+}
+
 export class OpenRouterProvider extends JevProviderBase {
   readonly name = 'OpenRouter Decisions API';
   readonly providerId = 'openrouter';
@@ -64,7 +76,7 @@ export class OpenRouterProvider extends JevProviderBase {
     const payload = {
       model: effectiveModel,
       state: request.state,
-      questions: request.questions
+      questions: toWireQuestions(request.questions)
     };
 
     const signal = options?.abortSignal;
