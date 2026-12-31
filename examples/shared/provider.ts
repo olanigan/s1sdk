@@ -23,6 +23,7 @@ import path from 'node:path';
 import { S1Client } from '../../src/index.js';
 import { CLOUDFLARE_MODELS } from '../../src/types.js';
 import { LEVANTO_DEFAULT_MODEL } from '../../src/providers/levanto.js';
+import { OPENAI_DEFAULT_MODEL } from '../../src/providers/openai.js';
 import type { S1ClientOptions, CloudflareAiBinding } from '../../src/index.js';
 
 export type DevxProviderId =
@@ -31,7 +32,8 @@ export type DevxProviderId =
   | 'cloudflare'
   | 'ollama'
   | 'homestead'
-  | 'levanto';
+  | 'levanto'
+  | 'openai';
 
 export type DevxEnv = Record<string, string | undefined>;
 
@@ -42,7 +44,8 @@ export const DEFAULT_MODELS: Record<DevxProviderId, string> = {
   cloudflare: CLOUDFLARE_MODELS.CLEF_FLASH,
   ollama: 'tev1:0.8b',
   homestead: 'homerouter-420M',
-  levanto: LEVANTO_DEFAULT_MODEL
+  levanto: LEVANTO_DEFAULT_MODEL,
+  openai: OPENAI_DEFAULT_MODEL
 };
 
 /** How a candidate was chosen, surfaced in logs and `devx doctor`. */
@@ -182,7 +185,7 @@ function readTimeout(env: DevxEnv, fallback: number): number {
  */
 export function detectCandidates(
   env: DevxEnv,
-  options: Pick<ResolveOptions, 'prefer' | 'binding'> = {}
+  options: Pick<ResolveOptions, 'prefer' | 'binding' | 'requested'> = {}
 ): ProviderCandidate[] {
   const modelFor = (provider: DevxProviderId): string =>
     env.S1_MODEL?.trim() || DEFAULT_MODELS[provider];
@@ -284,6 +287,19 @@ export function detectCandidates(
     }
   };
 
+  const openai: ProviderCandidate = {
+    provider: 'openai',
+    credential: `OPENAI_API_KEY=${maskSecret(env.OPENAI_API_KEY)}`,
+    source: 'env',
+    options: {
+      provider: 'openai',
+      apiKey: env.OPENAI_API_KEY ?? '',
+      endpoint: env.OPENAI_ENDPOINT,
+      model: modelFor('openai'),
+      timeoutMs: readTimeout(env, 10_000)
+    }
+  };
+
   // Only list providers whose credentials are actually present. Local daemons
   // are always listed; their probe decides whether they win.
   const available: ProviderCandidate[] = [];
@@ -293,6 +309,10 @@ export function detectCandidates(
     available.push(cloudflare);
   }
   if (env.LEVANTO_API_KEY) available.push(levanto);
+  // Opt-in only: many shells export OPENAI_API_KEY for other tools, and having it
+  // set must not move decisions onto a billed vendor.
+  const optedIn = options.prefer === 'openai' || options.requested === 'openai';
+  if (env.OPENAI_API_KEY && optedIn) available.push(openai);
   available.push(ollama, homestead);
 
   const prefer = options.prefer;
@@ -340,7 +360,7 @@ function normalizeProviderId(value: string | undefined): DevxProviderId | 'auto'
     return 'cloudflare';
   }
   if (raw === 'local') return 'homestead';
-  const known: DevxProviderId[] = ['typesafe', 'openrouter', 'cloudflare', 'levanto', 'ollama', 'homestead'];
+  const known: DevxProviderId[] = ['typesafe', 'openrouter', 'cloudflare', 'levanto', 'openai', 'ollama', 'homestead'];
   return known.find((id) => id === raw);
 }
 
@@ -348,6 +368,7 @@ const SETUP_HINTS: Record<DevxProviderId, readonly string[]> = {
   typesafe: ['export TYPESAFE_API_KEY="ts-..."'],
   openrouter: ['export OPENROUTER_API_KEY="sk-or-..."'],
   levanto: ['export LEVANTO_API_KEY="lv_..."'],
+  openai: ['export OPENAI_API_KEY="sk-..." && export S1_PROVIDER=openai'],
   cloudflare: [
     'export CLOUDFLARE_API_TOKEN="..." && export CLOUDFLARE_ACCOUNT_ID="..."',
     'in a Worker, pass `binding: env.AI` instead of a token'
@@ -380,7 +401,7 @@ export async function resolveProvider(
   const prefer = preferParam && preferParam !== 'auto' ? preferParam : undefined;
   const shouldProbe = options.probe ?? env.S1_SKIP_PROBE !== '1';
 
-  const candidates = detectCandidates(env, { prefer, binding: options.binding });
+  const candidates = detectCandidates(env, { prefer, requested, binding: options.binding });
 
   if (requested && requested !== 'auto') {
     const pinned = candidates.find((candidate) => candidate.provider === requested);

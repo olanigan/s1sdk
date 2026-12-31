@@ -5,7 +5,7 @@
  *
  * Options:
  *   --dataset <path>     JSONL file (default: the 50-row synthetic fixture)
- *   --providers <list>   comma list of levanto, typesafe, cloudflare
+ *   --providers <list>   comma list of levanto, typesafe, cloudflare, openai
  *   --n <count>          items to sample (default 20)
  *   --seed <int>         sampling and bootstrap seed (default 1)
  *   --out <dir>          results folder (default bench/results/<timestamp>)
@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { LevantoProvider, LEVANTO_DEFAULT_MODEL } from '../../src/providers/levanto.js';
+import { OpenAIProvider, OPENAI_DEFAULT_MODEL } from '../../src/providers/openai.js';
 import { TypeSafeProvider } from '../../src/providers/typesafe.js';
 import { CloudflareProvider } from '../../src/providers/cloudflare/index.js';
 import { CLOUDFLARE_MODELS } from '../../src/types.js';
@@ -39,9 +40,11 @@ const DEFAULT_DATASET = path.join(ROOT, 'bench/decisions/fixtures/synthetic-supp
  * Published list prices per million tokens. Left out where the price is not
  * verified, so the report shows cost as unknown instead of guessing.
  * Levanto: from GET /v1/models, sage pricing (input 0.1, output 1.0).
+ * OpenAI: from the Decisions guide (uncached input 0.1, output not charged).
  */
 const PRICES = {
-  levanto: { inputPerMTok: 0.1, outputPerMTok: 1.0 }
+  levanto: { inputPerMTok: 0.1, outputPerMTok: 1.0 },
+  openai: { inputPerMTok: 0.1, outputPerMTok: 0 }
 } as const;
 
 /** Terms status per provider. Anything not listed is INTERNAL_ONLY. */
@@ -97,8 +100,17 @@ function buildProvider(id: string, env: NodeJS.ProcessEnv, model: string | undef
         requestedModel
       };
     }
+    case 'openai': {
+      const requestedModel = model ?? OPENAI_DEFAULT_MODEL;
+      return {
+        id,
+        provider: new OpenAIProvider(need(env, 'OPENAI_API_KEY'), env.OPENAI_ENDPOINT, requestedModel),
+        price: PRICES.openai,
+        requestedModel
+      };
+    }
     default:
-      throw new Error(`unknown provider "${id}" (expected levanto, typesafe or cloudflare)`);
+      throw new Error(`unknown provider "${id}" (expected levanto, typesafe, cloudflare or openai)`);
   }
 }
 

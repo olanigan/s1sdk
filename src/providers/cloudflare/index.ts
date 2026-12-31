@@ -17,6 +17,7 @@
 
 import { JevProviderBase, type ProviderMetadata } from '../base.js';
 import { reportedUsage } from '../usage.js';
+import { toLevelNumbers } from '../score.js';
 import {
   type JevQuestion,
   type JevDecisionRequest,
@@ -200,7 +201,7 @@ export class CloudflareProvider extends JevProviderBase {
       }
 
       const elapsed = Math.max(1, Math.round(performance.now() - startTime));
-      const rawAnswers = result?.answers || result;
+      const rawAnswers = toLevelNumbers(this.providerId, result?.answers || result, request.questions);
 
       return {
         answers: rawAnswers as { [K in keyof TQuestions]: InferJevAnswer<TQuestions[K]> },

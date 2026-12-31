@@ -13,7 +13,7 @@ bun run bench/decisions/run.ts --providers levanto --n 12 --seed 1
 
 # Options
 #   --dataset <jsonl>   default: bench/decisions/fixtures/synthetic-support-50.jsonl
-#   --providers <list>  levanto, typesafe, cloudflare
+#   --providers <list>  levanto, typesafe, cloudflare, openai
 #   --n <count>         items sampled (seeded)
 #   --seed <int>        sampling and bootstrap seed
 #   --out <dir>         default: bench/results/<timestamp> (git-ignored)

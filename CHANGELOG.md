@@ -8,6 +8,9 @@ minor versions and are called out under **Changed**.
 
 ### Added
 
+- **`OpenAIProvider`** (`src/providers/openai.ts`) for the OpenAI Decisions API (`gpt-6-luna`), with
+  `provider: 'openai'` on `S1Client` and in the devx resolver. It is opt-in: `OPENAI_API_KEY` alone
+  never selects it. A refusal on any question throws. Added to the decision benchmark.
 - **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
   score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
   `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;
@@ -18,6 +21,11 @@ minor versions and are called out under **Changed**.
 
 ### Changed
 
+- **Breaking: `score` answers are on your level numbers for every provider.** TypeSafe, OpenRouter,
+  Cloudflare, Ollama, Homestead and OpenAI number levels from 0 by position; the SDK now converts
+  that, so `[1, 2, 3, 4, 5]` answers 1 to 5 instead of 0 to 4. `probabilities` is keyed by the
+  levels as written, `legend` is no longer returned, and a score outside the level positions throws.
+  Remove any `+ 1` you added and re-check score thresholds.
 - **`usage` is no longer estimated.** When a provider's reply reports no input-token count, the
   response's `usage` is `undefined` instead of a guessed `length / 4` (or flat `100`) figure. Output
   tokens default to `0`, since S1 decisions generate no output tokens. Affects TypeSafe, OpenRouter,

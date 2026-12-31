@@ -17,6 +17,7 @@
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { reportedUsage, resolvedModel } from './usage.js';
 import { validateAnswers } from './reply.js';
+import { levelNumber } from './score.js';
 import { clientHeader } from '../http.js';
 import {
   type JevQuestion,
@@ -381,8 +382,6 @@ interface ScaleLevel {
   readonly description: string;
 }
 
-const LEVEL_LABEL_PREFIX = /^\s*(?:level\s*)?(-?\d+)\s*[:.)\-]/i;
-
 function toScaleLevels(key: string, levels: readonly (string | number)[] | undefined): ScaleLevel[] {
   const values = levels ?? [];
   const entries: ScaleLevel[] = values.map((value) => {
@@ -392,13 +391,13 @@ function toScaleLevels(key: string, levels: readonly (string | number)[] | undef
       }
       return { level: value, label: value, description: `Level ${value}` };
     }
-    const match = LEVEL_LABEL_PREFIX.exec(value);
-    if (!match) {
+    const level = levelNumber(value);
+    if (level === undefined) {
       throw new JevValidationError(
         `Levanto score question "${key}" needs each label to start with its level number, e.g. "Level 3: ...". Got "${value}".`
       );
     }
-    return { level: Number(match[1]), label: value, description: value };
+    return { level, label: value, description: value };
   });
 
   const distinct = new Set(entries.map((e) => e.level)).size === entries.length;

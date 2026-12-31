@@ -90,6 +90,11 @@ ollama pull tev1:0.8b
 S1_PROVIDER=ollama bun run devx smoke
 ```
 
+To run against the OpenAI Decisions API instead (opt-in, billed to your OpenAI account):
+```bash
+S1_PROVIDER=openai bun run devx smoke
+```
+
 ### Option F: Advisory PR Gate (features 1, 2, 5, 6)
 Reduces a git diff to bounded state, asks one Jev forward pass for a risk score and change
 type, merges deterministic policy hits, and emits a JSON/GitHub-step-summary receipt.
