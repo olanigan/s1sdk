@@ -147,6 +147,10 @@ const qualityEvaluation = await s1.decide({
 console.log(qualityEvaluation.answers.faithfulness.score); // 4
 ```
 
+Every provider reports `score` on your own level numbers, and keys `probabilities` by the levels as
+you wrote them. A level's number is the value itself (`3`) or the number its label starts with
+(`"Level 3: ..."`). Labels without numbers are numbered from 1 in order. Levanto requires numbers.
+
 ---
 
 ## 4. Polymorphic Provider Runtimes
@@ -226,7 +230,7 @@ const s1 = new S1Client({
 | Opt-in only | Name the provider (`provider: 'openai'` or `S1_PROVIDER=openai`). `OPENAI_API_KEY` on its own never selects it |
 | `apiKey` without `provider` | Goes to OpenRouter, even if it is an OpenAI key |
 | `noul` | Sent as a `predicate`; `criteria` are appended to the instructions |
-| `score` | 2 to 10 levels. The score is the expected 0-based level index |
+| `score` | 2 to 10 levels |
 | Refusal | If OpenAI refuses any question, the whole call throws `JevProviderError` |
 | Model overrides | Drop `model` / `S1_MODEL` values meant for another provider |
 

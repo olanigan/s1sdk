@@ -42,7 +42,8 @@ describe('OpenAIProvider', () => {
     expect(sent.questions[2].levels).toEqual([{ label: '1' }, { label: '2' }, { label: '3' }]);
     expect(res.answers.urgent.noul).toBe(0.77);
     expect(res.answers.team.probabilities).toEqual({ billing: 1, tech: 0 });
-    expect(res.answers.sev.score).toBe(1.25);
+    expect(res.answers.sev.score).toBe(2.25);
+    expect(res.answers.sev.probabilities).toEqual({ '1': 0.09, '2': 0.57, '3': 0.34 });
     expect(res.usage?.inputTokens).toBe(372);
   });
 

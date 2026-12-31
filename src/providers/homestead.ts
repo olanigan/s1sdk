@@ -15,6 +15,7 @@
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { reportedUsage, resolvedModel } from './usage.js';
 import { validateAnswers } from './reply.js';
+import { toLevelNumbers } from './score.js';
 import { clientHeader } from '../http.js';
 import {
   type JevQuestion,
@@ -208,7 +209,11 @@ export class HomesteadProvider extends JevProviderBase {
     }
 
     const elapsed = Math.round(performance.now() - startTime);
-    const rawAnswers = validateAnswers(this.providerId, data, request.questions);
+    const rawAnswers = toLevelNumbers(
+      this.providerId,
+      validateAnswers(this.providerId, data, request.questions),
+      request.questions
+    );
 
     const latencyMs = data.latency_ms ?? data.latencyMs ?? elapsed;
 

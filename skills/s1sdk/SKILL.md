@@ -89,6 +89,7 @@ HOMESTEAD_API_URL=http://127.0.0.1:8080
 
 Rules that hold across all of them:
 
+* `.score` is on your level numbers (`[1,2,3,4,5]` answers 1 to 5), with probabilities keyed by level.
 * `answers` has the same shape everywhere — swapping providers must not change call sites.
 * Set `timeoutMs: 30000` for Ollama; the first call loads the model.
 * Do **not** supply a mock provider to "make the example pass". A failed provider must throw

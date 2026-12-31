@@ -68,11 +68,14 @@ export interface JevChoiceAnswer<K extends string = string> {
 }
 
 export interface JevScoreAnswer {
-  /** Evaluated ordinal score */
+  /**
+   * Expected score on the caller's level numbers (1 to 5 for `[1, 2, 3, 4, 5]`), so it can fall
+   * between levels. Labels without a number are numbered from 1 by position.
+   */
   readonly score: number;
   /** Confidence score [0.0, 1.0] */
   readonly confidence: number;
-  /** Optional distribution over score levels */
+  /** Optional distribution over score levels, keyed by the levels as written */
   readonly probabilities?: Record<string | number, number>;
 }
 

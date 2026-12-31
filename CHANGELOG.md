@@ -21,6 +21,11 @@ minor versions and are called out under **Changed**.
 
 ### Changed
 
+- **Breaking: `score` answers are on your level numbers for every provider.** TypeSafe, OpenRouter,
+  Cloudflare, Ollama, Homestead and OpenAI number levels from 0 by position; the SDK now converts
+  that, so `[1, 2, 3, 4, 5]` answers 1 to 5 instead of 0 to 4. `probabilities` is keyed by the
+  levels as written, `legend` is no longer returned, and a score outside the level positions throws.
+  Remove any `+ 1` you added and re-check score thresholds.
 - **`usage` is no longer estimated.** When a provider's reply reports no input-token count, the
   response's `usage` is `undefined` instead of a guessed `length / 4` (or flat `100`) figure. Output
   tokens default to `0`, since S1 decisions generate no output tokens. Affects TypeSafe, OpenRouter,

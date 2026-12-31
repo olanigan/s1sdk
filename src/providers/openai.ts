@@ -11,6 +11,7 @@
 import { JevProviderBase, type ProviderMetadata } from './base.js';
 import { reportedUsage, resolvedModel } from './usage.js';
 import { validateAnswers } from './reply.js';
+import { toLevelNumbers } from './score.js';
 import { clientHeader, parseRetryAfterMs, truncateErrorBody } from '../http.js';
 import {
   type JevQuestion,
@@ -81,7 +82,7 @@ export function fromOpenAIAnswers(data: any): Record<string, unknown> {
     else if (a?.type === 'choice') {
       out[a.name] = { choice: String(a.choice), confidence: a.confidence, probabilities };
     } else if (a?.type === 'score') {
-      // Score and probability keys are 0-based level indices, as with Jev on OpenRouter.
+      // Score and probability keys are 0-based here; toLevelNumbers converts them.
       out[a.name] = { score: a.score, confidence: a.confidence, probabilities };
     }
   }
@@ -196,7 +197,11 @@ export class OpenAIProvider extends JevProviderBase {
       );
     }
 
-    const answers = validateAnswers(this.providerId, { answers: fromOpenAIAnswers(data) }, request.questions);
+    const answers = toLevelNumbers(
+      this.providerId,
+      validateAnswers(this.providerId, { answers: fromOpenAIAnswers(data) }, request.questions),
+      request.questions
+    );
     const elapsed = Math.round(performance.now() - startTime);
 
     return {
