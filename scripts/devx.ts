@@ -144,6 +144,12 @@ async function doctor(args: CliArgs): Promise<void> {
     maskSecret(env.LEVANTO_API_KEY)
   ]);
 
+  rows.push([
+    mark(Boolean(env.OPENAI_API_KEY)),
+    'OPENAI_API_KEY (opt-in)',
+    maskSecret(env.OPENAI_API_KEY)
+  ]);
+
   const ollamaBase = env.OLLAMA_HOST ? toBaseUrl(env.OLLAMA_HOST) : 'http://127.0.0.1:11434';
   const homesteadBase = toBaseUrl(
     env.HOMESTEAD_API_URL || env.HOMESTEAD_S1_URL || env.HOMESTEAD_ENDPOINT || 'http://127.0.0.1:8080'

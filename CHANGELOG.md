@@ -8,6 +8,9 @@ minor versions and are called out under **Changed**.
 
 ### Added
 
+- **`OpenAIProvider`** (`src/providers/openai.ts`) for the OpenAI Decisions API (`gpt-6-luna`), with
+  `provider: 'openai'` on `S1Client` and in the devx resolver. It is opt-in: `OPENAI_API_KEY` alone
+  never selects it. A refusal on any question throws. Added to the decision benchmark.
 - **`LevantoProvider`** (`src/providers/levanto.ts`). Noul and choice decisions go to `/v1/systemone`,
   score decisions to `/decide` (kind `scale`), and `extract()` to `/v1/extract`. Pinned to
   `levanto-sage-2.1` by default. Images, reasoning and grounding are rejected for now, not dropped;

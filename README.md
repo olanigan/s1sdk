@@ -77,7 +77,7 @@ resolution
 The same targets exist for `just` and `make` (`just doctor`, `make smoke`, `make example ID=2`, …).
 
 **Resolution order** (first hit wins): TypeSafe AI → OpenRouter → Cloudflare Workers AI → local
-Ollama → local Homestead. Local daemons must answer a probe before they are selected, so a stale URL
+Ollama → local Homestead. OpenAI is opt-in (`S1_PROVIDER=openai`). Local daemons must answer a probe before they are selected, so a stale URL
 cannot shadow a live one. Overrides:
 
 ```bash
@@ -207,6 +207,30 @@ const s1 = new S1Client({
   apiKey: process.env.OPENROUTER_API_KEY
 });
 ```
+
+### OpenAI Decisions API
+Calls `POST https://api.openai.com/v1/decisions` with `gpt-6-luna`, the only model the endpoint
+accepts. The request and the typed result are the same as for the other providers:
+
+```typescript
+import { S1Client } from 's1sdk';
+
+const s1 = new S1Client({
+  provider: 'openai',
+  apiKey: process.env.OPENAI_API_KEY   // optional: read from the environment when omitted
+});
+```
+
+| Rule | Behaviour |
+|---|---|
+| Opt-in only | Name the provider (`provider: 'openai'` or `S1_PROVIDER=openai`). `OPENAI_API_KEY` on its own never selects it |
+| `apiKey` without `provider` | Goes to OpenRouter, even if it is an OpenAI key |
+| `noul` | Sent as a `predicate`; `criteria` are appended to the instructions |
+| `score` | 2 to 10 levels. The score is the expected 0-based level index |
+| Refusal | If OpenAI refuses any question, the whole call throws `JevProviderError` |
+| Model overrides | Drop `model` / `S1_MODEL` values meant for another provider |
+
+Calibration differs between models, so set confidence thresholds per provider.
 
 ### TypeSafe AI REST API
 ```typescript

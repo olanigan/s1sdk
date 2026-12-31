@@ -104,6 +104,7 @@ export type JevProviderType =
   | 'cloudflare-workers-ai'
   | 'homestead'
   | 'levanto'
+  | 'openai'
   | 'ollama'
   | 'local'
   | (string & {});

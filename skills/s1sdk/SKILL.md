@@ -1,6 +1,6 @@
 ---
 name: s1sdk
-description: Use when a workflow needs a bounded, calibrated decision instead of generated text — intent routing, ticket triage, tool selection, priority scoring, or structured field extraction from a document. Wraps System-1 (single forward pass, zero output tokens) models behind one TypeScript API across TypeSafe AI, OpenRouter, Cloudflare Workers AI (binding or REST), and local Ollama/Homestead. Triggers: route this to one of N actions, classify this into a fixed set, score this 1-5, extract these fields with confidence, gate on calibrated confidence, pick a provider without changing code. Not for open-ended summarisation, drafting, or multi-step reasoning.
+description: Use when a workflow needs a bounded, calibrated decision instead of generated text — intent routing, ticket triage, tool selection, priority scoring, or structured field extraction from a document. Wraps System-1 (single forward pass, zero output tokens) models behind one TypeScript API across TypeSafe AI, OpenRouter, Cloudflare Workers AI (binding or REST), OpenAI (opt-in), and local Ollama/Homestead. Triggers: route this to one of N actions, classify this into a fixed set, score this 1-5, extract these fields with confidence, gate on calibrated confidence, pick a provider without changing code. Not for open-ended summarisation, drafting, or multi-step reasoning.
 version: 0.1.1
 ---
 
@@ -75,18 +75,19 @@ Use it for tool dispatch; use `decide` when several questions must be answered i
 
 ## 3. Provider selection without code changes
 
-One API, five backends. Credentials pick the backend; `S1_PROVIDER` pins it.
+One API across these backends. Credentials pick the backend; `S1_PROVIDER` pins it.
 
 ```bash
 TYPESAFE_API_KEY=…                # hosted REST, ~35ms
 OPENROUTER_API_KEY=…              # hosted REST, ~45ms
 CLOUDFLARE_API_TOKEN=… + CLOUDFLARE_ACCOUNT_ID=…   # Workers AI over REST
 # inside a Worker: new S1Client({ aiBinding: env.AI })  → in-process, zero egress
+OPENAI_API_KEY=… + S1_PROVIDER=openai   # hosted REST, opt-in only
 OLLAMA_HOST=127.0.0.1:11434       # local, free, out=0 tokens
 HOMESTEAD_API_URL=http://127.0.0.1:8080
 ```
 
-Rules that hold across all five:
+Rules that hold across all of them:
 
 * `answers` has the same shape everywhere — swapping providers must not change call sites.
 * Set `timeoutMs: 30000` for Ollama; the first call loads the model.

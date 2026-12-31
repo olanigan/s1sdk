@@ -47,11 +47,12 @@ import {
   HomesteadProvider,
   OllamaProvider,
   LevantoProvider,
+  OpenAIProvider,
   type CloudflareAiBinding
 } from './providers/index.js';
 
 export interface S1ClientOptions {
-  /** Target provider mode ('auto', 'openrouter', 'typesafe', 'cloudflare', 'homestead', 'ollama', 'levanto', 'local') */
+  /** Target provider mode ('auto', 'openrouter', 'typesafe', 'cloudflare', 'homestead', 'ollama', 'levanto', 'openai', 'local') */
   readonly provider?: JevProviderType;
   /** Explicit custom provider instance */
   readonly providerInstance?: JevProviderBase;
@@ -137,6 +138,12 @@ export class S1Client {
           return this.createCloudflareProvider(options, true);
         case 'levanto':
           return new LevantoProvider(options.apiKey || envLevantoKey || '', options.endpoint, options.model);
+        case 'openai':
+          return new OpenAIProvider(
+            options.apiKey || envProcess?.env?.OPENAI_API_KEY || '',
+            options.endpoint,
+            options.model
+          );
         case 'homestead':
         case 'local':
           return new HomesteadProvider({
